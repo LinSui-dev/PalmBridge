@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src wss://broker.emqx.io:8084; style-src 'self' 'unsafe-inline'; worker-src blob:"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="home">
+      <section>
+        <strong>PalmBridge</strong>
+        <h1 id="headline">连接你的电脑</h1>
+        <p id="status" role="status">打开电脑端，用手机扫描配对码。</p>
+        <button class="primary" id="start">扫码绑定</button>
+        <button id="wake" hidden>局域网唤醒</button
+        ><button id="forget" hidden>忘记设备</button>
+        <form hidden id="macForm">
+          <input id="mac" placeholder="网卡 MAC 地址" /><button>发送</button>
+        </form>
+      </section>
+      <aside>
+        <svg
+          viewBox="0 0 300 230"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="5"
+        >
+          <rect x="28" y="25" width="240" height="151" rx="14" />
+          <path d="M28 145H268M150 176V206M110 206H190" />
+          <rect
+            x="162"
+            y="112"
+            width="128"
+            height="86"
+            rx="14"
+            fill="#113938"
+            stroke="#7fe2bf"
+          />
+          <path d="M270 140v30M95 65l36 25-17 2-6 18z" stroke="#7fe2bf" />
+        </svg>
+        <video id="camera" hidden muted playsinline></video>
+      </aside>
+    </main>
+    <div id="desk" hidden>
+      <div id="surface"><video id="screenVideo" playsinline muted></video></div>
+      <form id="editor" hidden>
+        <input
+          id="entry"
+          maxlength="2048"
+          autocomplete="off"
+          placeholder="输入文字后发送"
+        /><button>发送</button>
+      </form>
+      <nav id="extras" hidden></nav>
+      <nav id="tools">
+        <button id="mode">触控板</button><button id="keyboard">键盘</button
+        ><button id="right">右键</button><button id="drag">拖动</button
+        ><button id="fit">全览</button><button id="more">更多</button
+        ><button id="leave">断开</button>
+      </nav>
+    </div>
+    <script src="vendor/mqtt.min.js"></script>
+    <script src="vendor/jsQR.js"></script>
+    <script src="app.js"></script>
+    <script src="touch.js"></script>
+  </body>
+</html>

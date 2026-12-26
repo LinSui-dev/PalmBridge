@@ -1,0 +1,4 @@
+pluginManagement { resolutionStrategy { eachPlugin { useModule("com.android.tools.build:gradle:9.1.1") } }; repositories { google(); mavenCentral(); gradlePluginPortal() } }
+rootProject.name='PalmBridge'
+include ':app'
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }

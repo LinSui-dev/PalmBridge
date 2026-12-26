@@ -1,0 +1,95 @@
+package dev.palmbridge;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.webkit.*;
+import java.net.*;
+import java.io.*;
+
+public class Main extends Activity {
+    private WebView view;
+    private PermissionRequest camera;
+    private static final String HOME = "https://palm.invalid/";
+
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        view = new WebView(this);
+        setContentView(view);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            view.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets pad = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars() |
+                        android.view.WindowInsets.Type.displayCutout() |
+                        android.view.WindowInsets.Type.ime());
+                v.setPadding(pad.left, pad.top, pad.right, pad.bottom);
+                return insets;
+            });
+        }
+        WebSettings config = view.getSettings();
+        config.setJavaScriptEnabled(true);
+        config.setDomStorageEnabled(true);
+        config.setAllowFileAccess(false);
+        config.setAllowContentAccess(false);
+        config.setMediaPlaybackRequiresUserGesture(false);
+        view.setWebViewClient(new WebViewClient() {
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String url = r.getUrl().toString();
+                if (url.startsWith(HOME)) {
+                    String file = url.substring(HOME.length());
+                    try {
+                        String mime = file.endsWith(".js") ? "application/javascript" :
+                            file.endsWith(".css") ? "text/css" : "text/html";
+                        return new WebResourceResponse(mime, "utf-8", getAssets().open(file));
+                    } catch (IOException ignored) {}
+                }
+                return new WebResourceResponse("text/plain", "utf-8", null);
+            }
+        });
+        view.setWebChromeClient(new WebChromeClient() {
+            public void onPermissionRequest(PermissionRequest r) {
+                if (!"palm.invalid".equals(r.getOrigin().getHost()) || !"https".equals(r.getOrigin().getScheme())) { r.deny(); return; }
+                camera = r;
+                requestPermissions(new String[]{"android.permission.CAMERA"}, 1);
+            }
+            public void onPermissionRequestCanceled(PermissionRequest r) { camera = null; }
+        });
+        view.addJavascriptInterface(new Wake(), "LocalNetwork");
+        view.loadUrl(HOME+"index.html");
+    }
+
+    public void onRequestPermissionsResult(int id, String[] names, int[] results) {
+        super.onRequestPermissionsResult(id,names,results);
+        if (camera == null) return;
+        if (results.length > 0 && results[0] == 0)
+            camera.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        else camera.deny();
+        camera = null;
+    }
+
+    public static class Wake {
+        @JavascriptInterface public boolean send(String address) {
+            String mac = address.replace(":","").replace("-","");
+            if (!mac.matches("[a-fA-F0-9]{12}")) return false;
+            try (DatagramSocket socket = new DatagramSocket()) {
+                byte[] bytes = new byte[102];
+                for (int i=0; i<102; i++) {
+                    int pos = i%6*2;
+                    bytes[i] = i<6 ? (byte)255 : (byte)Integer.parseInt(mac.substring(pos,pos+2),16);
+                }
+                socket.setBroadcast(true);
+                socket.send(new DatagramPacket(bytes,102,InetAddress.getByName("255.255.255.255"),9));
+                return true;
+            } catch (Exception e) { return false; }
+        }
+    }
+
+    protected void onPause() {
+        view.evaluateJavascript("window.release?.()",null);
+        super.onPause();
+    }
+    protected void onDestroy() {
+        view.destroy();
+        super.onDestroy();
+    }
+}
