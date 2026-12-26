@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.gradle/
+build/
+dist/
+*.spec
+local.properties
+node_modules/
+*.jks
+*.keystore
+.idea/
+*.log
+android/app/src/main/assets/vendor/
+docs/远控开源项目调研.md
