@@ -1,0 +1,8 @@
+aiortc==1.18.0
+av==19.1.0
+cryptography==51.0.1
+mss==10.2.0
+paho-mqtt==2.2.0
+pillow==13.0.0
+pywin32==312
+qrcode==8.3.1
