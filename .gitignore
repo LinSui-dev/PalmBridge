@@ -12,3 +12,9 @@ node_modules/
 *.log
 android/app/src/main/assets/vendor/
 docs/远控开源项目调研.md
+*.p12
+*.dpapi
+*.pfx
+.env
+turn.bin
+device.bin
