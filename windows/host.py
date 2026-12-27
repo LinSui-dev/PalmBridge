@@ -16,7 +16,7 @@ from network import configure
 from PIL import Image, ImageTk
 from session import Session, fresh
 from stream import Desktop, install_encoder
-from tray import Tray
+from tray import ICON_PATH, Tray
 
 user = ctypes.windll.user32
 user.SetProcessDPIAware()
@@ -89,6 +89,7 @@ async def main():
     root = tk.Tk()
     bg, ink, green = "#f3f6f2", "#102f30", "#00675c"
     root.configure(bg=bg)
+    root.iconbitmap(default=ICON_PATH)
     root.title("PalmBridge")
     root.minsize(460, 590)
 
@@ -203,9 +204,13 @@ async def main():
 
 if __name__ == "__main__":
     install_encoder()
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+        "LinSui.PalmBridge.Desktop"
+    )
     if "--self-test" in sys.argv:
         root = tk.Tk()
         root.withdraw()
+        root.iconbitmap(default=ICON_PATH)
         image = ImageTk.PhotoImage(qrcode.make("PalmBridge").convert("RGB"))
         track = Desktop()
         from aiortc.codecs.base import EncoderConfig

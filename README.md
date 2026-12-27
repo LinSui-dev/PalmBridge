@@ -51,7 +51,7 @@
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r windows/requirements.txt pyinstaller==6.22.3
-.venv\Scripts\pyinstaller --windowed --name PalmBridge --collect-all aiortc windows/host.py
+.venv\Scripts\pyinstaller --windowed --name PalmBridge --icon windows/assets/palmbridge.ico --add-data "windows/assets/palmbridge.ico:assets" --collect-all aiortc windows/host.py
 npm ci
 Push-Location android
 .\gradlew.bat assembleDebug assembleRelease lintDebug

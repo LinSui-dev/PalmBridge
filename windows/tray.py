@@ -1,8 +1,13 @@
 """Tk pumps Win32 messages on the UI thread; no secondary event loop."""
 
+from pathlib import Path
+
 import win32api
 import win32con as wc
 import win32gui as gui
+
+
+ICON_PATH = str(Path(__file__).resolve().parent / "assets" / "palmbridge.ico")
 
 
 class Tray:
@@ -17,15 +22,22 @@ class Tray:
         cls.lpfnWndProc = {self.message: self.notify, self.taskbar: self.restore_icon}
         atom = gui.RegisterClass(cls)
         self.hwnd = gui.CreateWindow(atom, "", 0, 0, 0, 0, 0, 0, 0, cls.hInstance, None)
+        self.icon = gui.LoadImage(
+            0,
+            ICON_PATH,
+            wc.IMAGE_ICON,
+            win32api.GetSystemMetrics(wc.SM_CXSMICON),
+            win32api.GetSystemMetrics(wc.SM_CYSMICON),
+            wc.LR_LOADFROMFILE,
+        )
         self.restore_icon()
 
     def restore_icon(self, *_):
         flags = gui.NIF_ICON | gui.NIF_MESSAGE | gui.NIF_TIP
-        icon = gui.LoadIcon(0, wc.IDI_APPLICATION)
         try:
             gui.Shell_NotifyIcon(
                 gui.NIM_ADD,
-                (self.hwnd, 1, flags, self.message, icon, "PalmBridge • 远程控制"),
+                (self.hwnd, 1, flags, self.message, self.icon, "PalmBridge • 远程控制"),
             )
             self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)
         except gui.error:
@@ -74,4 +86,5 @@ class Tray:
         try:
             gui.Shell_NotifyIcon(gui.NIM_DELETE, (self.hwnd, 1))
         finally:
+            gui.DestroyIcon(self.icon)
             gui.DestroyWindow(self.hwnd)

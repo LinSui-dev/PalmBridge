@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <defs>
+    <linearGradient id="tile" x2=".75" y2="1">
+      <stop stop-color="#14665f"/><stop offset="1" stop-color="#072c30"/>
+    </linearGradient>
+    <linearGradient id="phone" x2=".3" y2="1">
+      <stop stop-color="#baffda"/><stop offset="1" stop-color="#54dfae"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="url(#tile)" stroke="#36877b"/>
+  <g stroke="#e9fff9" stroke-width="4" fill="none" stroke-linecap="round">
+    <rect x="10" y="14" width="37" height="26" rx="4"/>
+    <path d="M24 41v6m-7 1h13"/>
+  </g>
+  <path id="pointer" fill="#86e8bf" d="M18 21l13 5-5 2-2 6z"/>
+  <rect x="31" y="31" width="25" height="20" rx="4" fill="url(#phone)" stroke="#0b3938" stroke-width="3" paint-order="stroke"/>
+  <path d="M51 38v6" stroke="#104641" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
