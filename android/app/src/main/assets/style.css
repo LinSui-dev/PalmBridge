@@ -208,7 +208,7 @@ main button {
   inset: 0;
   background: #060d0f;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
 }
 #surface {
   position: relative;
@@ -241,12 +241,130 @@ input {
 #forget {
   color: #ffc3ae;
 }
-#extras {
+#device {
+  width: min(90vw, 380px);
+  border: 0;
+  border-radius: 22px;
+  color: #123635;
+  background: #f3f7f6;
+  padding: 22px;
+}
+#device::backdrop {
+  background: #021815ad;
+}
+#device h2 {
+  margin: 0 0 12px;
+  font-size: 21px;
+}
+#device p {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+#settings,
+#done {
+  background: none;
+  color: #00695f;
+  margin-top: 12px;
+}
+#desk {
+  flex-direction: row;
+  --rail: 54px;
+}
+#desk.left {
+  flex-direction: row-reverse;
+}
+#tools {
+  flex: 0 0 var(--rail);
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px;
+  background: #102626;
+  scrollbar-width: none;
+}
+#tools button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 0;
+  background: transparent;
+  color: #d7ebe5;
+  font-size: 11px;
+  border-radius: 9px;
+}
+#tools button:active,
+#tools button.active {
+  background: #8be7c7;
+  color: #0a2825;
+}
+#tools svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.9;
+}
+#tools #fold {
+  color: #89dec0;
+}
+.left #fold svg {
+  transform: rotate(180deg);
+}
+#expand {
   position: absolute;
-  bottom: 56px;
-  max-width: 100%;
+  top: 42%;
+  right: 0;
+  width: 32px;
+  height: 64px;
+  font-size: 24px;
+  padding: 0;
+  border-radius: 16px 0 0 16px;
+  background: #153836ce;
+}
+.left #expand {
+  left: 0;
+  right: auto;
+  transform: rotate(180deg);
+}
+#extras,
+#editor {
+  position: absolute;
+  right: var(--rail);
+  bottom: 0;
+  max-width: calc(100% - var(--rail));
+  z-index: 2;
+}
+#editor {
+  left: 0;
+}
+#extras {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(70px, 1fr));
+  max-height: 100%;
+  padding: 8px;
+  border-radius: 12px 0 0 0;
+}
+.left #extras,
+.left #editor {
+  left: var(--rail);
+  right: auto;
+}
+.left #editor {
+  right: 0;
 }
 #leave:active,
 #forget:active {
   color: #341800;
+}
+@media (max-height: 339px) {
+  #tools button {
+    min-height: 42px;
+  }
+  #tools button span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }

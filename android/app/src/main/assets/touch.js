@@ -65,7 +65,8 @@ $("drag").onclick = () => {
 $("mode").onclick = () => {
   release();
   direct = !direct;
-  $("mode").textContent = direct ? "直接点击" : "触控板";
+  $("mode").querySelector("span").textContent = direct ? "触屏" : "触控板";
+  $("mode").classList.toggle("active", direct);
   $("drag").hidden = direct;
 };
 $("fit").onclick = fit;
@@ -189,3 +190,22 @@ surface.ontouchend = (e) => {
   if (g.n === 3) $("keyboard").click();
 };
 surface.ontouchcancel = release;
+function side(left) {
+  $("desk").classList.toggle("left", left);
+  $("switchSide").textContent = left ? "移至右侧" : "移至左侧";
+  $("extras").hidden = true;
+}
+side(localStorage.side === "left");
+$("switchSide").onclick = () => {
+  const left = !$("desk").classList.contains("left");
+  localStorage.side = left ? "left" : "right";
+  side(left);
+};
+$("fold").onclick = () => {
+  $("extras").hidden = $("editor").hidden = $("tools").hidden = true;
+  $("expand").hidden = false;
+};
+$("expand").onclick = () => {
+  $("expand").hidden = true;
+  $("tools").hidden = false;
+};

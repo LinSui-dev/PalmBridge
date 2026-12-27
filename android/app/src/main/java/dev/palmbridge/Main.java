@@ -75,9 +75,19 @@ public class Main extends Activity {
 
     public class Wake {
         @JavascriptInterface public void landscape(boolean active) {
-            runOnUiThread(() -> setRequestedOrientation(active
+            runOnUiThread(() -> {
+                if (android.os.Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController()!=null) {
+                    android.view.WindowInsetsController bars = getWindow().getInsetsController();
+                    bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    if(active) bars.hide(android.view.WindowInsets.Type.systemBars());
+                    else bars.show(android.view.WindowInsets.Type.navigationBars());
+                } else {
+                    view.setSystemUiVisibility(active ? 4102 : 4);
+                }
+                setRequestedOrientation(active
                 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            });
         }
 
         @JavascriptInterface public boolean send(String address) {

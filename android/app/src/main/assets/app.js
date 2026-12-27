@@ -18,12 +18,24 @@ function home(message) {
   $("start").textContent = busy ? "取消" : token ? "连接电脑" : "扫码绑定";
   $("status").textContent =
     message || (token ? "请保持电脑端运行。" : "扫描电脑端显示的配对码");
+  $("settings").hidden = !token || busy;
+  $("device").close();
   $("wake").hidden = $("forget").hidden = !token || busy;
   $("macForm").hidden = true;
 }
 home();
+$("settings").onclick = () => $("device").showModal();
+$("done").onclick = () => $("device").close();
 $("cancelScan").onclick = () => end("已取消扫码");
 window.handleBack = () => {
+  if ($("device").open) {
+    $("device").close();
+    return true;
+  }
+  if (!$("extras").hidden || !$("editor").hidden) {
+    $("extras").hidden = $("editor").hidden = true;
+    return true;
+  }
   if (!$("scanner").hidden || (busy && $("desk").hidden)) {
     end("已取消");
     return true;
