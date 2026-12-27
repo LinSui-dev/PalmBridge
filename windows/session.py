@@ -132,6 +132,8 @@ class Session:
                     if event == ["bye"]:
                         asyncio.create_task(self.drop(pc))
                     else:
+                        if event[0] == "pointer":
+                            track.local_cursor = True
                         cursor = self.control(event)
                         if cursor:
                             dc.send(json.dumps(cursor))
@@ -142,7 +144,8 @@ class Session:
 
         try:
             await pc.setRemoteDescription(RTCSessionDescription(data["sdp"], "offer"))
-            pc.addTrack(self.track())
+            track = self.track()
+            pc.addTrack(track)
             codecs = RTCRtpSender.getCapabilities("video").codecs
             codecs.sort(key=lambda c: c.mimeType.lower() != "video/h264")
             for transceiver in pc.getTransceivers():

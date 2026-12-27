@@ -6,6 +6,80 @@ let direct = false,
   w = 0,
   h = 0;
 const clamp = (v, l, r) => Math.max(l, Math.min(v, r));
+const marker = document.createElement("div");
+marker.id = "cursor";
+marker.hidden = true;
+surface.append(marker);
+let pointer = null,
+  serial = 0,
+  poll,
+  lastMotion = 0,
+  fraction = [0, 0];
+function startPointer() {
+  stopPointer();
+  send(["pointer", serial]);
+  poll = setInterval(() => {
+    if (pointer && !gesture && performance.now() - lastMotion > 250)
+      send(["pointer", serial]);
+  }, 250);
+}
+function stopPointer() {
+  clearInterval(poll);
+  pointer = null;
+  serial++;
+  marker.hidden = true;
+  fraction = [0, 0];
+}
+function drawPointer() {
+  if (!pointer || !w || !h) return;
+  marker.hidden = false;
+  marker.style.transform =
+    "translate3d(" +
+    (x + pointer.u * w) +
+    "px," +
+    (y + pointer.v * h) +
+    "px,0)";
+}
+function syncPointer(u, v, seq, width, height) {
+  if (serial !== seq || width < 2 || height < 2) return;
+  const sx = clamp(u, 0, 1),
+    sy = clamp(v, 0, 1);
+  const moved =
+    !pointer ||
+    Math.abs(sx - pointer.u) * width > 1 ||
+    Math.abs(sy - pointer.v) * height > 1;
+  pointer = { u: sx, v: sy, width, height };
+  if (moved && !direct && zoom > 1 && !gesture) follow(sx, sy);
+  drawPointer();
+}
+function position(u, v) {
+  if (!pointer) {
+    send(["point", u, v]);
+    return;
+  }
+  pointer.u = clamp(u, 0, 1);
+  pointer.v = clamp(v, 0, 1);
+  lastMotion = performance.now();
+  if (!direct && zoom > 1) follow(pointer.u, pointer.v);
+  drawPointer();
+  send(["point", pointer.u, pointer.v, ++serial]);
+}
+function moveBy(dx, dy) {
+  const speed = Math.min(4, 0.62 + Math.hypot(dx, dy) / 11) / zoom;
+  const delta = [dx, dy].map((value, i) => {
+    const exact = value * speed + fraction[i];
+    const pixels = Math.round(exact);
+    fraction[i] = exact - pixels;
+    return pixels;
+  });
+  if (!delta[0] && !delta[1]) return;
+  if (pointer)
+    position(
+      pointer.u + delta[0] / (pointer.width - 1),
+      pointer.v + delta[1] / (pointer.height - 1),
+    );
+  else send(["move", ...delta]);
+}
 function layout() {
   const width = surface.clientWidth,
     height = surface.clientHeight;
@@ -22,6 +96,7 @@ function layout() {
     left: x + "px",
     top: y + "px",
   });
+  drawPointer();
 }
 function fit() {
   zoom = 1;
@@ -42,7 +117,7 @@ function point(t) {
   const u = (t.clientX - rect.left) / rect.width,
     v = (t.clientY - rect.top) / rect.height;
   if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false;
-  send(["point", u, v]);
+  position(u, v);
   return true;
 }
 let gesture, hold;
@@ -64,6 +139,7 @@ $("drag").onclick = () => {
 };
 $("mode").onclick = () => {
   release();
+  fraction = [0, 0];
   direct = !direct;
   $("mode").querySelector("span").textContent = direct ? "触屏" : "触控板";
   $("mode").classList.toggle("active", direct);
@@ -137,7 +213,11 @@ surface.ontouchmove = (e) => {
     dx = t.u - g.u,
     dy = t.v - g.v;
   if (!g.action) {
-    if (Math.hypot(dx, dy) < 4 && Math.abs(t.d - g.d) < 6) return;
+    if (
+      Math.hypot(dx, dy) < (t.n === 1 && !direct ? 2 : 4) &&
+      Math.abs(t.d - g.d) < 6
+    )
+      return;
     clearTimeout(hold);
     if (t.n === 1) {
       if (direct && !point({ clientX: g.u, clientY: g.v })) {
@@ -151,8 +231,7 @@ surface.ontouchmove = (e) => {
     else g.action = "pan";
   }
   if (g.action === "move") {
-    const speed = Math.min(4, 0.85 + Math.hypot(dx, dy) / 9);
-    send(["move", dx * speed, dy * speed]);
+    moveBy(dx, dy);
   }
   if (g.action === "drag") point(e.touches[0]);
   if (g.action === "scroll") {

@@ -64,6 +64,10 @@ def control(event):
                 for k in (0, 1)
             )
         )
+    if op == "pointer" or (op == "point" and len(args) == 3):
+        width, height = api.GetSystemMetrics(0), api.GetSystemMetrics(1)
+        x, y = api.GetCursorPos()
+        return ["position", x / (width - 1), y / (height - 1), args[-1], width, height]
     if op in ("left", "right", "down", "release", "wheel"):
         for flag in dict(
             left=[2, 4], right=[8, 16], down=[2], release=[4], wheel=[2048]

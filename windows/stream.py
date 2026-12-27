@@ -19,6 +19,7 @@ class Desktop(VideoStreamTrack):
         super().__init__()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture")
         self.screen = None
+        self.local_cursor = False
         self.next_frame = 0
         self.contentHint = "detail"
 
@@ -32,15 +33,16 @@ class Desktop(VideoStreamTrack):
         shot = self.screen.grab(self.monitor)
         width, height = shot.size
         raw = shot.raw
-        x, y = win32api.GetCursorPos()
-        for dy in range(-6, 7):
-            for dx in range(-6, 7):
-                r = dx * dx + dy * dy
-                if r <= 36 and 0 <= x + dx < width and 0 <= y + dy < height:
-                    offset = 4 * ((y + dy) * width + x + dx)
-                    raw[offset : offset + 4] = (
-                        b"\xff" * 4 if r > 16 else b"\x6b\x79\x00\xff"
-                    )
+        if not self.local_cursor:
+            x, y = win32api.GetCursorPos()
+            for dy in range(-6, 7):
+                for dx in range(-6, 7):
+                    r = dx * dx + dy * dy
+                    if r <= 36 and 0 <= x + dx < width and 0 <= y + dy < height:
+                        offset = 4 * ((y + dy) * width + x + dx)
+                        raw[offset : offset + 4] = (
+                            b"\xff" * 4 if r > 16 else b"\x6b\x79\x00\xff"
+                        )
         frame = av.VideoFrame(width, height, "bgra")
         plane = frame.planes[0]
         if plane.line_size == 4 * width:

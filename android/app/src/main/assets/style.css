@@ -368,3 +368,19 @@ input {
     clip-path: inset(50%);
   }
 }
+
+#cursor {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #00796b;
+  border: 2px solid white;
+  box-shadow:
+    0 0 0 1px #001b16,
+    0 1px 5px #0006;
+  will-change: transform;
+  pointer-events: none;
+}

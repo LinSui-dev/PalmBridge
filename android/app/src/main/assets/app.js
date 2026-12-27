@@ -58,6 +58,7 @@ function stopCamera() {
   camera.hidden = true;
 }
 function end(message) {
+  stopPointer();
   generation++;
   busy = false;
   clearTimeout(timeout);
@@ -194,10 +195,12 @@ async function connect(t, g) {
     $("desk").hidden = false;
     fit();
     send(["ready"]);
+    startPointer();
   }
   channel.onmessage = (e) => {
     if (g !== generation) return;
-    const [op, v, y] = JSON.parse(e.data);
+    const [op, v, y, seq, width, height] = JSON.parse(e.data);
+    if (op === "position") syncPointer(v, y, seq, width, height);
     if (op === "token" && !token) {
       replacement = v;
       send(["accept", v.room]);
