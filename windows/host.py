@@ -12,6 +12,8 @@ from pathlib import Path
 import qrcode
 import win32api as api
 import win32crypt
+from budget import GB, install
+from cloudrelay import Guard
 from network import configure
 from PIL import Image, ImageTk
 from session import Session, fresh
@@ -86,6 +88,9 @@ def control(event):
 
 
 async def main():
+    install()
+    guard = Guard()
+    monitor = asyncio.create_task(guard.monitor())
     root = tk.Tk()
     bg, ink, green = "#f3f6f2", "#102f30", "#00675c"
     root.configure(bg=bg)
@@ -134,14 +139,27 @@ async def main():
         pady=9,
         font=("Microsoft YaHei UI", 11),
     ).pack()
-    tk.Button(
+    relay_button = tk.Button(
         root,
-        text="备用中继设置",
-        command=lambda: configure(root, status),
+        text="中继设置与用量",
+        command=lambda: configure(root, guard),
         bg=bg,
         fg=green,
         relief="flat",
-    ).pack()
+    )
+    relay_button.pack()
+
+    def update_meter():
+        ledger = guard.ledger
+        summary = (
+            f"本月本机 {(ledger.month - ledger.credit) / GB:.3f} GB"
+            if ledger
+            else "计数不可用"
+        )
+        relay_button.config(text=f"中继设置与用量  ·  {summary}")
+        root.after(1000, update_meter)
+
+    update_meter()
     quit_now = tk.BooleanVar()
 
     def toggle():
@@ -176,7 +194,7 @@ async def main():
             messages = queue.SimpleQueue()
             status.config(text="正在连接协调服务")
             session = Session(
-                token, path.exists(), messages.put, Desktop, control, save
+                token, path.exists(), messages.put, Desktop, control, save, guard
             )
             displayed = None
         if displayed != session.paired:
@@ -196,7 +214,11 @@ async def main():
             status.config(text=messages.get())
         root.update()
         await asyncio.sleep(0.012)
+    monitor.cancel()
+    await asyncio.gather(monitor, return_exceptions=True)
     await session.close()
+    if guard.ledger:
+        guard.ledger.db.close()
     tray.close()
     power(0x80000000)
     root.destroy()
@@ -208,6 +230,13 @@ if __name__ == "__main__":
         "LinSui.PalmBridge.Desktop"
     )
     if "--self-test" in sys.argv:
+        import tempfile
+
+        install()
+        with tempfile.TemporaryDirectory() as temp:
+            probe = Guard(Path(temp) / "turn.bin")
+            assert probe.ledger and probe.current() is None
+            probe.ledger.db.close()
         root = tk.Tk()
         root.withdraw()
         root.iconbitmap(default=ICON_PATH)

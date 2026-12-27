@@ -14,8 +14,8 @@ from aiortc import (
     RTCSessionDescription,
 )
 from aiortc.sdp import candidate_from_sdp
+from budget import ACTIVE
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from network import RELAY, read_relay
 
 
 def fresh():
@@ -37,7 +37,8 @@ def unpack(token, payload):
 
 
 class Session:
-    def __init__(self, token, paired, ui, track, control, save):
+    def __init__(self, token, paired, ui, track, control, save, guard=None):
+        self.guard = guard
         self.token, self.paired, self.ui = token, paired, ui
         self.track, self.control, self.save = track, control, save
         self.seen = {}
@@ -76,7 +77,7 @@ class Session:
         # Only gather addresses. Never capture, encode or reserve TURN quota in standby.
         while not self.closed:
             self.consumed.clear()
-            if not RELAY.exists():
+            if not self.guard or not self.guard.current():
                 pc = self.peer([RTCIceServer("stun:stun.cloudflare.com:3478")])
                 try:
                     video = pc.addTransceiver("video", direction="sendonly")
@@ -161,12 +162,13 @@ class Session:
             return
         servers = [RTCIceServer("stun:stun.cloudflare.com:3478")]
         relay_state = "off"
-        try:
-            relay = read_relay()
-            if relay:
-                servers.append(relay)
-                relay_state = "unavailable"
-        except Exception:
+        relay = self.guard.current() if self.guard else None
+        lease = None
+        if relay:
+            lease = (self.guard, self.guard.epoch)
+            servers.append(relay)
+            relay_state = "unavailable"
+        elif self.guard and self.guard.config.get("enabled"):
             relay_state = "invalid"
         spare, self.spare = self.spare, None
         if spare:
@@ -244,7 +246,11 @@ class Session:
             for transceiver in pc.getTransceivers():
                 if transceiver.kind == "video":
                     transceiver.setCodecPreferences(codecs)
-            await pc.setLocalDescription(await pc.createAnswer())
+            scope = ACTIVE.set(lease)
+            try:
+                await pc.setLocalDescription(await pc.createAnswer())
+            finally:
+                ACTIVE.reset(scope)
             if " typ relay" in pc.localDescription.sdp:
                 relay_state = "ready"
             if self.pc is pc and not self.closed:
