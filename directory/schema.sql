@@ -1,0 +1,26 @@
+CREATE TABLE IF NOT EXISTS devices (
+ uid TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, kind TEXT NOT NULL,
+ auth TEXT NOT NULL, recovery TEXT, version INTEGER DEFAULT 1, beat INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS tickets (
+ id TEXT PRIMARY KEY, host TEXT NOT NULL, phone TEXT NOT NULL, version INTEGER NOT NULL,
+ secret TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tickets_expiry ON tickets(expires);
+CREATE TABLE IF NOT EXISTS reservations (
+ account TEXT NOT NULL, request TEXT NOT NULL, owner TEXT NOT NULL,
+ day INTEGER NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY(account,request)
+);
+CREATE INDEX IF NOT EXISTS usage_range ON reservations(account,day);
+CREATE TABLE IF NOT EXISTS throttle (key TEXT PRIMARY KEY, count INTEGER NOT NULL, period INTEGER NOT NULL);
+
+
+CREATE TABLE IF NOT EXISTS days (
+ account TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL,
+ PRIMARY KEY(account,day)
+);
+CREATE TRIGGER IF NOT EXISTS record_day AFTER INSERT ON reservations
+BEGIN
+ INSERT INTO days VALUES(NEW.account,NEW.day,NEW.amount)
+ ON CONFLICT(account,day) DO UPDATE SET amount=days.amount+NEW.amount;
+END;

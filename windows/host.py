@@ -1,40 +1,20 @@
 import asyncio
 import ctypes
-import json
-import os
 import queue
-import socket
 import sys
 import time
-import tkinter as tk
 from pathlib import Path
 
-import qrcode
 import win32api as api
-import win32crypt
-from budget import GB, install
-from cloudrelay import Guard
-from network import configure
-from PIL import Image, ImageTk
-from session import Session, fresh
+from budget import install
+from desktop import DesktopWindow, QApplication
+from devices import Devices, Hub
+from providers import Pool
 from stream import Desktop, install_encoder
-from tray import ICON_PATH, Tray
 
 user = ctypes.windll.user32
-user.SetProcessDPIAware()
+
 power = ctypes.windll.kernel32.SetThreadExecutionState
-path = Path(os.environ["LOCALAPPDATA"]) / "PalmBridge" / "device.bin"
-
-
-def save(token):
-    path.parent.mkdir(exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(
-        win32crypt.CryptProtectData(
-            json.dumps(token).encode(), None, None, None, None, 0
-        )
-    )
-    tmp.replace(path)
 
 
 def text_input(text):
@@ -87,185 +67,80 @@ def control(event):
                 api.keybd_event(key, 0, 2, 0)
 
 
-async def main():
+async def main(test=False):
+    import tempfile
+
+    from aiortc.codecs.base import EncoderConfig
+    from cloudrelay import RELAY
+    from stream import DesktopEncoder
+
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
     install()
-    guard = Guard()
-    monitor = asyncio.create_task(guard.monitor())
-    root = tk.Tk()
-    bg, ink, green = "#f3f6f2", "#102f30", "#00675c"
-    root.configure(bg=bg)
-    root.iconbitmap(default=ICON_PATH)
-    root.title("PalmBridge")
-    root.minsize(460, 590)
+    install_encoder()
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp) if test else RELAY.parent
+        devices = Devices(base / "devices.bin")
+        pool = Pool(devices, base)
+        messages = queue.SimpleQueue()
+        if test:
+            from unittest.mock import Mock
 
-    def label(value, size, color=ink):
-        item = tk.Label(
-            root, text=value, bg=bg, fg=color, font=("Microsoft YaHei UI", size)
+            devices.update(name="PalmBridge")
+            session = Mock(pc=None, owner=None)
+        else:
+            session = Hub(devices, messages.put, Desktop, control, pool)
+        window = DesktopWindow(
+            devices, pool, session, (lambda _: None) if test else power
         )
-        item.pack(pady=6)
-        return item
-
-    label("PalmBridge    /    " + socket.gethostname(), 12, green)
-    heading = label("", 22)
-    area = tk.Frame(root, width=290, height=290, bg="white")
-    area.pack()
-    area.pack_propagate(False)
-    code = tk.Label(area, bg="white", fg=green, font=("Microsoft YaHei UI", 16))
-    code.pack(expand=True)
-    status = label("", 11)
-    stay = tk.BooleanVar(value=True)
-
-    def update_power():
-        power(0x80000001 if stay.get() else 0x80000000)
-
-    tk.Checkbutton(
-        root,
-        text="运行时阻止自动睡眠，允许关闭显示器",
-        variable=stay,
-        command=update_power,
-        bg=bg,
-        font=("Microsoft YaHei UI", 10),
-    ).pack(pady=8)
-    update_power()
-    reset = tk.BooleanVar()
-    tk.Button(
-        root,
-        text="断开并重置配对",
-        command=lambda: reset.set(True),
-        bg=green,
-        fg="white",
-        relief="flat",
-        padx=32,
-        pady=9,
-        font=("Microsoft YaHei UI", 11),
-    ).pack()
-    relay_button = tk.Button(
-        root,
-        text="中继设置与用量",
-        command=lambda: configure(root, guard),
-        bg=bg,
-        fg=green,
-        relief="flat",
-    )
-    relay_button.pack()
-
-    def update_meter():
-        ledger = guard.ledger
-        summary = (
-            f"本月本机 {(ledger.month - ledger.credit) / GB:.3f} GB"
-            if ledger
-            else "计数不可用"
-        )
-        relay_button.config(text=f"中继设置与用量  ·  {summary}")
-        root.after(1000, update_meter)
-
-    update_meter()
-    quit_now = tk.BooleanVar()
-
-    def toggle():
-        stay.set(not stay.get())
-        update_power()
-
-    def disconnect():
-        if session and session.pc:
-            asyncio.create_task(session.disconnect())
-
-    label("关闭窗口后留在托盘，右键托盘图标可退出", 9)
-    tray = Tray(root, status, stay, toggle, disconnect, lambda: quit_now.set(True))
-    expires = 0
-    session = None
-    while not quit_now.get():
-        if not session or reset.get() or (not session.paired and time.time() > expires):
-            if session:
-                await session.close()
-            if reset.get():
-                path.unlink(missing_ok=True)
-                reset.set(False)
-            token = (
-                json.loads(
-                    win32crypt.CryptUnprotectData(
-                        path.read_bytes(), None, None, None, 0
-                    )[1]
-                )
-                if path.exists()
-                else fresh()
-            )
-            expires = time.time() + 180
-            messages = queue.SimpleQueue()
-            status.config(text="正在连接协调服务")
-            session = Session(
-                token, path.exists(), messages.put, Desktop, control, save, guard
-            )
-            displayed = None
-        if displayed != session.paired:
-            displayed = session.paired
-            if displayed:
-                heading.config(text="已绑定一台手机")
-                code.config(image="", text="已启用远程访问\n\n退出程序即可停止")
-                code.photo = None
-            else:
-                heading.config(text="用手机扫码绑定")
-                qr = qrcode.make(json.dumps(token)).convert("RGB")
-                code.photo = ImageTk.PhotoImage(
-                    qr.resize((280, 280), Image.Resampling.NEAREST)
-                )
-                code.config(image=code.photo, text="")
-        while not messages.empty():
-            status.config(text=messages.get())
-        root.update()
-        tray.pump()
-        await asyncio.sleep(0.012)
-    monitor.cancel()
-    await asyncio.gather(monitor, return_exceptions=True)
-    await session.close()
-    if guard.ledger:
-        guard.ledger.db.close()
-    tray.close()
-    power(0x80000000)
-    root.destroy()
+        if test:
+            app.processEvents()
+            for i in range(3):
+                window.pages.setCurrentIndex(i)
+                app.processEvents()
+            track = Desktop()
+            frame = await track.recv()
+            assert DesktopEncoder().encode(
+                frame, config=EncoderConfig(max_payload_size=1200)
+            )[0]
+            track.stop()
+            window.quit()
+            pool.close()
+            return
+        jobs = [
+            asyncio.create_task(pool.monitor()),
+            asyncio.create_task(devices.heartbeat(session)),
+        ]
+        window.show()
+        next_tick = 0
+        try:
+            while not window.done:
+                app.processEvents()
+                while not messages.empty():
+                    window.connection.setText(messages.get())
+                if time.monotonic() >= next_tick:
+                    window.tick()
+                    next_tick = time.monotonic() + 0.5
+                await asyncio.sleep(0.009)
+        finally:
+            pending = jobs + list(window.tasks)
+            for job in pending:
+                job.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            await session.close()
+            pool.close()
+            power(0x80000000)
 
 
 if __name__ == "__main__":
-    install_encoder()
+    import win32event
+
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
         "LinSui.PalmBridge.Desktop"
     )
     if "--self-test" in sys.argv:
-        import tempfile
-
-        install()
-        with tempfile.TemporaryDirectory() as temp:
-            probe = Guard(Path(temp) / "turn.bin")
-            assert probe.ledger and probe.current() is None
-            probe.ledger.db.close()
-        root = tk.Tk()
-        root.withdraw()
-        root.iconbitmap(default=ICON_PATH)
-        image = ImageTk.PhotoImage(qrcode.make("PalmBridge").convert("RGB"))
-        track = Desktop()
-        from aiortc.codecs.base import EncoderConfig
-        from stream import DesktopEncoder
-
-        frame = asyncio.run(track.recv())
-        assert frame.width > 0
-        assert DesktopEncoder().encode(
-            frame, config=EncoderConfig(max_payload_size=1200)
-        )[0]
-        tray = Tray(
-            root,
-            tk.Label(root),
-            tk.BooleanVar(),
-            lambda: None,
-            lambda: None,
-            lambda: None,
-        )
-        root.update()
-        tray.close()
-        track.stop()
-        root.destroy()
+        asyncio.run(main(True))
     else:
-        import win32event
-
         mutex = win32event.CreateMutex(None, False, "Local\\PalmBridgeHost")
         if api.GetLastError() == 183:
             user.MessageBoxW(None, "已有电脑端正在运行。", "PalmBridge", 0)

@@ -8,41 +8,102 @@
     />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; connect-src wss://broker.emqx.io:8084; style-src 'self' 'unsafe-inline'; worker-src blob:"
+      content="default-src 'self'; connect-src https: wss://broker.emqx.io:8084; style-src 'self' 'unsafe-inline'; worker-src blob:"
     />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <main id="home">
-      <header><span class="mark">◩</span> PalmBridge</header>
-      <section>
-        <aside>
-          <svg
-            viewBox="0 0 300 230"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="5"
-          >
-            <rect x="28" y="25" width="240" height="151" rx="14" />
-            <path d="M28 145H268M150 176V206M110 206H190" />
-            <rect
-              x="162"
-              y="112"
-              width="128"
-              height="86"
-              rx="14"
-              fill="#113938"
-              stroke="#7fe2bf"
-            />
-            <path d="M270 140v30M95 65l36 25-17 2-6 18z" stroke="#7fe2bf" />
-          </svg>
-        </aside>
-        <h1 id="headline">连接你的电脑</h1>
+      <header>
+        <span class="mark">◩</span> PalmBridge<button id="identity">
+          本机设置
+        </button>
+      </header>
+      <section id="center">
+        <h1 id="headline">连接电脑</h1>
+        <div id="targetLine">
+          <input
+            id="target"
+            maxlength="128"
+            aria-label="电脑 ID"
+            placeholder="输入电脑 ID"
+            autocomplete="off"
+          /><button id="scan" aria-label="扫码添加电脑">
+            <svg
+              viewBox="0 0 24 24"
+              width="26"
+              height="26"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M2 12h20" />
+            </svg>
+          </button>
+        </div>
+        <label id="keep"
+          ><input type="checkbox" id="remember" checked />记住此设备</label
+        >
+        <button class="primary" id="start">连接电脑</button>
         <p id="status" role="status"></p>
-        <button class="primary" id="start">扫码绑定</button>
+        <div class="listTitle">
+          <h2>我的电脑</h2>
+          <button id="refresh">刷新</button>
+        </div>
+        <div id="computerList"></div>
         <button id="settings" hidden>设备设置</button>
+        <dialog id="setup">
+          <h2>手机身份</h2>
+          <label
+            >手机 ID<input
+              id="phoneName"
+              maxlength="128"
+              placeholder="首次设置后不可修改"
+          /></label>
+          <label
+            >目录地址<input
+              id="endpoint"
+              type="url"
+              placeholder="https://…workers.dev"
+          /></label>
+          <p id="directoryHint">
+            留空仅使用扫码。登记到与电脑相同的目录，才能通过 ID 连接和恢复身份。
+          </p>
+          <label id="oldCode"
+            >已有恢复码？<input
+              id="restoreCode"
+              autocomplete="off"
+              placeholder="新设备请留空"
+          /></label>
+          <p id="setupError" role="alert"></p>
+          <button id="register">保存手机身份</button
+          ><button id="dismissSetup">关闭</button>
+        </dialog>
+        <dialog id="newCode">
+          <h2>请保存新恢复码</h2>
+          <p>仅显示一次，请安全保管。恢复身份后需要重新授权电脑。</p>
+          <code id="codeText"></code><button id="savedCode">已保存</button>
+        </dialog>
+        <dialog id="passwordBox">
+          <h2 id="passwordTitle">输入访问密码</h2>
+          <input
+            id="password"
+            type="password"
+            maxlength="256"
+            placeholder="电脑的固定密码"
+            aria-label="固定密码"
+          /><button id="login">连接</button
+          ><button id="cancelLogin">取消</button>
+        </dialog>
         <dialog id="device">
-          <h2>设备设置</h2>
+          <h2 id="deviceName">设备设置</h2>
+          <label
+            >本机备注<input
+              id="alias"
+              maxlength="64"
+              placeholder="例如，宿舍电脑"
+          /></label>
+          <button id="saveAlias">保存备注</button>
           <p>局域网唤醒需要电脑支持网络唤醒，且手机与电脑在同一局域网。</p>
           <div class="secondary">
             <button id="wake" hidden>局域网唤醒</button
@@ -69,7 +130,10 @@
       </div>
     </section>
     <div id="desk" hidden>
-      <div id="surface"><video id="screenVideo" playsinline muted></video><canvas id="still" hidden></canvas></div>
+      <div id="surface">
+        <video id="screenVideo" playsinline muted></video
+        ><canvas id="still" hidden></canvas>
+      </div>
       <dialog id="recovery" aria-labelledby="retryStatus">
         <span id="retryStatus" role="status"></span>
         <button id="cancelRetry">取消重连</button>
@@ -130,6 +194,7 @@
     </div>
     <script src="vendor/mqtt.min.js"></script>
     <script src="vendor/jsQR.js"></script>
+    <script src="devices.js"></script>
     <script src="app.js"></script>
     <script src="touch.js"></script>
   </body>

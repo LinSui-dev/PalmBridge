@@ -7,6 +7,12 @@ import android.net.Network;
 import android.webkit.*;
 import java.net.*;
 import java.io.*;
+import android.util.Base64;
+import java.security.KeyStore;
+import android.security.keystore.KeyProperties;
+import android.security.keystore.KeyGenParameterSpec;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
 
 public class Main extends Activity {
     private WebView view;
@@ -63,6 +69,8 @@ public class Main extends Activity {
                         return new WebResourceResponse(mime, "utf-8", getAssets().open(file));
                     } catch (IOException ignored) {}
                 }
+                if ("https".equals(r.getUrl().getScheme()) && !r.isForMainFrame() &&
+                    ("POST".equals(r.getMethod()) || "OPTIONS".equals(r.getMethod()))) return null;
                 return new WebResourceResponse("text/plain", "utf-8", null);
             }
         });
@@ -74,6 +82,7 @@ public class Main extends Activity {
             }
             public void onPermissionRequestCanceled(PermissionRequest r) { camera = null; }
         });
+        view.addJavascriptInterface(new Vault(), "Vault");
         view.addJavascriptInterface(new Wake(), "LocalNetwork");
         networks = getSystemService(ConnectivityManager.class);
         networks.registerDefaultNetworkCallback(changes);
@@ -93,6 +102,38 @@ public class Main extends Activity {
         view.evaluateJavascript("window.handleBack?.() || false", result -> {
             if (!"true".equals(result)) moveTaskToBack(true);
         });
+    }
+
+    public class Vault {
+        private SecretKey key() throws Exception {
+            String alias = "PalmBridgeDevices";
+            KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+            store.load(null);
+            if (store.containsAlias(alias)) return (SecretKey)store.getKey(alias,null);
+            KeyGenerator gen=KeyGenerator.getInstance("AES","AndroidKeyStore");
+            gen.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
+            return gen.generateKey();
+        }
+        @JavascriptInterface public synchronized boolean write(String json) {
+            try {
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE,key());
+                String sealed=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+"."+
+                    Base64.encodeToString(cipher.doFinal(json.getBytes("UTF-8")),Base64.NO_WRAP);
+                return getSharedPreferences("vault",MODE_PRIVATE).edit().putString("devices",sealed).commit();
+            } catch(Exception ignored) {return false;}
+        }
+        @JavascriptInterface public synchronized String read() {
+            String box=getSharedPreferences("vault",MODE_PRIVATE).getString("devices",null);
+            if(box==null)return "{}";
+            try {
+                int dot=box.indexOf('.');
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(box.substring(0,dot),Base64.NO_WRAP)));
+                return new String(cipher.doFinal(Base64.decode(box.substring(dot+1),Base64.NO_WRAP)),"UTF-8");
+            } catch(Exception ignored) {return null;}
+        }
     }
 
     public class Wake {

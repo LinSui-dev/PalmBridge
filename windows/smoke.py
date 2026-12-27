@@ -5,12 +5,13 @@ import base64
 import io
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import av
 import qrcode
 from aiortc import VideoStreamTrack
+from devices import Devices, Hub
 from playwright.async_api import async_playwright
-from session import Session, fresh
 from stream import Quality, install_encoder
 
 
@@ -32,15 +33,17 @@ class TestDesktop(VideoStreamTrack):
 async def run():
     install_encoder()
     events = []
-    device = []
-    t = fresh()
+    folder = TemporaryDirectory()
+    devices = Devices(Path(folder.name) / "phones.bin")
+    devices.update(name="测试电脑")
+    t = devices.qr_data()
 
     def record(event):
         if event[0] == "pointer":
             return ["position", 0.5, 0.5, event[-1], 1920, 1080]
         events.append(event)
 
-    s = Session(t, False, print, TestDesktop, record, device.append)
+    s = Hub(devices, print, TestDesktop, record, None)
     try:
         async with async_playwright() as driver:
             browser = await driver.chromium.launch(channel="msedge")
@@ -68,9 +71,11 @@ async def run():
 
             await page.route("https://palm.invalid/**", serve)
             await page.add_init_script(
-                "window.LocalNetwork={landscape:flag=>window.isLandscape=flag}"
+                "window.Vault={read:()=>'{}',write:()=>true};window.LocalNetwork={landscape:flag=>window.isLandscape=flag}"
             )
             await page.goto("https://palm.invalid/index.html")
+            await page.fill("#phoneName", "测试手机")
+            await page.click("#register")
             await asyncio.sleep(2)
             buf = io.BytesIO()
             qrcode.make(json.dumps(t)).save(buf, format="PNG")
@@ -99,7 +104,7 @@ async def run():
             except Exception:
                 print(await page.locator("#status").text_content())
                 raise
-            assert device and device[0] != t
+            assert devices.entries() and devices.entries()[0]["token"] != t
             assert await page.evaluate(
                 "window.isLandscape && screenVideo.videoWidth===1920 && screenVideo.videoHeight===1080"
             )
@@ -134,12 +139,12 @@ async def run():
             await page.click("#more")
             await page.click("#leave")
             assert not await page.evaluate("window.isLandscape")
-            await page.click("#settings")
+            await page.click("#computerList button:last-child")
             assert await page.locator("#wake").is_visible()
             await page.click("#done")
             await asyncio.sleep(1)
             started = asyncio.get_running_loop().time()
-            await page.click("#start")
+            await page.click("#computerList button:first-child")
             await page.locator("#desk").wait_for(state="visible", timeout=39000)
             await page.locator("#screenVideo").wait_for(state="visible", timeout=39000)
             print("reconnect visible s", asyncio.get_running_loop().time() - started)
@@ -159,9 +164,11 @@ async def run():
             print("network change recovered")
             await s.disconnect()
             await wait_for("!busy && !connectedOnce", timeout=5000)
+            await page.click("#computerList button:first-child")
+            await wait_for("connectedOnce && !desk.hidden", timeout=39000)
             await page.evaluate("""() => {
                 Object.defineProperty(navigator, 'onLine', {configurable:true, value:false});
-                $("desk").hidden=false; $("home").hidden=true; connectedOnce = true;
+
                 recover("offline");
             }""")
             await asyncio.sleep(1)
@@ -174,6 +181,8 @@ async def run():
             await browser.close()
     finally:
         await s.close()
+        folder.cleanup()
 
 
-asyncio.run(run())
+if __name__ == "__main__":
+    asyncio.run(run())

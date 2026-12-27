@@ -191,10 +191,11 @@ class Session:
         relay = self.guard.current() if self.guard else None
         lease = None
         if relay:
-            lease = (self.guard, self.guard.epoch)
+            provider = getattr(self.guard,"selected",self.guard)
+            lease = (provider, provider.epoch)
             servers.append(relay)
             relay_state = "unavailable"
-        elif self.guard and self.guard.config.get("enabled"):
+        elif self.guard and getattr(self.guard,"config",{}).get("enabled"):
             relay_state = "invalid"
         spare, self.spare = self.spare, None
         if spare:
@@ -216,6 +217,13 @@ class Session:
         self.ui("正在建立直连")
         authorized = self.paired
         replacement = fresh()
+        if hasattr(self, "devices"):
+            replacement.update(
+                uid=self.devices.data["uid"], name=self.devices.data["name"]
+            )
+            remember = data.get("remember") is True
+            if authorized and "until" in self.owner:
+                self.owner["until"] = float("inf")
 
         @pc.on("connectionstatechange")
         async def state():
@@ -243,17 +251,26 @@ class Session:
                         if event == ["bind"]:
                             dc.send(json.dumps(["token", replacement]))
                         elif event == ["accept", replacement["room"]]:
-                            self.save(replacement)
-                            self.client.unsubscribe(topic)
-                            self.token = replacement
+                            if hasattr(self, "accept"):
+                                self.accept(self.owner, replacement, remember, flow)
+                            else:
+                                self.save(replacement)
+                                self.client.unsubscribe(topic)
+                                self.token = replacement
+                                self.online(self.client)
                             self.paired = authorized = True
-                            self.online(self.client)
                             dc.send('["saved"]')
                         return
                     if event[0] == "quality" and len(event) == 3:
                         track.quality.feedback(event[1], event[2])
                         return
                     if event == ["bye"]:
+                        if (
+                            hasattr(self, "devices")
+                            and self.owner
+                            and data.get("flow") == self.flow
+                        ):
+                            self.devices.temp.pop(self.owner["uid"], None)
                         asyncio.create_task(self.drop(pc))
                     else:
                         if event[0] == "pointer":

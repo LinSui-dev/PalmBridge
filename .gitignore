@@ -18,3 +18,10 @@ docs/远控开源项目调研.md
 .env
 turn.bin
 device.bin
+
+directory/.wrangler/
+directory/wrangler.local.toml
+directory/.dev.vars*
+devices.bin
+services.bin
+relay-usage.sqlite3*

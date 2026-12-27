@@ -1,42 +1,46 @@
 import asyncio
-import tkinter as tk
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock, Mock
 
-import win32con as wc
-import win32gui as gui
-from tray import Tray
+from desktop import DesktopWindow
+from devices import Devices
+from providers import Pool
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 
 class TrayTest(unittest.IsolatedAsyncioTestCase):
     async def test_menu_does_not_block_or_dispatch_on_cancel(self):
-        root = tk.Tk()
-        root.withdraw()
-        calls = []
-        tray = Tray(
-            root,
-            tk.Label(root, text="测试"),
-            tk.BooleanVar(),
-            lambda: calls.append(3),
-            lambda: calls.append(2),
-            lambda: calls.append(4),
-        )
-        try:
-            for item in (0, 3, 2, 4, 1):
-                gui.PostMessage(tray.hwnd, tray.message, 1, wc.WM_RBUTTONUP)
-                root.update()
-                tray.pump()
+        app = QApplication.instance() or QApplication([])
+        app.setQuitOnLastWindowClosed(False)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            devices = Devices(path / "devices.bin")
+            devices.update(name="测试电脑")
+            pool = Pool(devices, path)
+            session = Mock(pc=None, owner=None, disconnect=AsyncMock())
+            win = DesktopWindow(devices, pool, session, lambda _: None)
+            try:
+                for n in range(3):
+                    win.pages.setCurrentIndex(n)
+                    app.processEvents()
+                win.activate(QSystemTrayIcon.ActivationReason.Context)
                 for _ in range(4):
                     await asyncio.sleep(0.015)
-                    root.update()
-                    self.assertTrue(tray.popup.winfo_viewable())
-                if item:
-                    tray.popup.winfo_children()[item].invoke()
-                else:
-                    tray.popup.event_generate("<Escape>")
-                root.update()
-                self.assertIsNone(tray.popup)
-            self.assertEqual(calls, [3, 2, 4])
-            self.assertTrue(root.winfo_viewable())
-        finally:
-            tray.close()
-            root.destroy()
+                    app.processEvents()
+                win.menu.hide()
+                self.assertFalse(win.done)
+                session.disconnect.assert_not_called()
+                win.menu.actions()[1].trigger()
+                await asyncio.sleep(0)
+                session.disconnect.assert_awaited_once()
+                win.menu.actions()[3].trigger()
+                self.assertFalse(win.stay.isChecked())
+                win.menu.actions()[-1].trigger()
+                self.assertTrue(win.done)
+            finally:
+                win.tray.hide()
+                win.deleteLater()
+                app.processEvents()
+                pool.close()

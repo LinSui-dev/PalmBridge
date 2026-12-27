@@ -62,9 +62,9 @@ class Ledger:
             raise ValueError("clock rollback")
         return month, total
 
-    def charge(self, amount, limit):
+    def charge(self, amount, limit, *, external=False):
         self.roll()
-        if amount <= 0 or not 0 < limit <= MAX_GB * GB:
+        if amount <= 0 or not 0 < limit <= (2**62 if external else MAX_GB * GB):
             return False
         if self.credit < amount:
             with self.db:

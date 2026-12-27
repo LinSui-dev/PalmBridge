@@ -29,8 +29,7 @@ def validate(url, user, password):
     parsed = parse_stun_turn_uri(url)
     if (
         parsed["scheme"] not in ("turn", "turns")
-        or not user
-        or not password
+        or bool(user) != bool(password)
         or not 0 < parsed["port"] < 65536
         or parsed["transport"] not in ("tcp", "udp")
         or (parsed["scheme"] == "turns" and parsed["transport"] != "tcp")
@@ -40,7 +39,9 @@ def validate(url, user, password):
 
 
 def check(settings):
-    if type(settings["limit"]) is not int or not 1 <= settings["limit"] <= MAX_GB:
+    if type(settings["limit"]) is not int or not 1 <= settings["limit"] <= (
+        100000 if settings["mode"] == "manual" else MAX_GB
+    ):
         raise ValueError("invalid budget")
     if settings["mode"] == "manual":
         server = validate(*settings["manual"])
@@ -233,7 +234,9 @@ class Guard:
         if epoch != self.epoch or not self.current():
             return False
         try:
-            if self.ledger.charge(amount, self.limit):
+            if self.ledger.charge(
+                amount, self.limit, external=self.config["mode"] == "manual"
+            ):
                 return True
             self.stop("本机预算不足，仅直连")
         except Exception:

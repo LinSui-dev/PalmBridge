@@ -451,3 +451,172 @@ input {
   color: #a7f1d7;
   min-height: 44px;
 }
+
+#center {
+  margin: 0 auto;
+  text-align: left;
+  width: min(100%, 540px);
+  padding: 26px 0;
+}
+#home header {
+  justify-content: flex-start;
+}
+#home button {
+  cursor: pointer;
+}
+#home button:disabled {
+  opacity: 0.55;
+}
+#identity,
+.listTitle button,
+#scan,
+#computerList button {
+  background: transparent;
+  color: #00695f;
+}
+#identity {
+  margin-left: auto;
+  max-width: 48%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#center input:not([type="checkbox"]) {
+  width: 100%;
+  background: white;
+  color: #102f30;
+  border: 1px solid #afc7bf;
+  border-radius: 12px;
+  min-height: 52px;
+  padding: 12px;
+  font: inherit;
+}
+#targetLine,
+.listTitle,
+#computerList > div,
+#keep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#targetLine #target {
+  flex: 1;
+  font-size: 19px;
+}
+#scan {
+  padding: 10px;
+}
+#keep {
+  min-height: 48px;
+  font-size: 14px;
+  color: #345956;
+}
+#keep input {
+  flex: 0 0 20px;
+  min-height: 20px;
+  padding: 0;
+  accent-color: #00695f;
+  width: 18px;
+  height: 18px;
+}
+#status {
+  margin: 12px 0 16px;
+  font-size: 14px;
+  min-height: 24px;
+}
+.listTitle {
+  border-bottom: 1px solid #c8dbd5;
+  justify-content: space-between;
+}
+#center h2 {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+#computerList {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #466764;
+  padding-top: 14px;
+}
+#computerList > div {
+  border-bottom: 1px solid #d6e5df;
+}
+#computerList button:first-child {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  padding: 14px 0;
+}
+#computerList strong,
+#computerList small {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#computerList strong {
+  color: #123635;
+  font-size: 17px;
+}
+#computerList small {
+  color: #466764;
+  font-size: 13px;
+  margin-top: 6px;
+}
+#computerList strong::before {
+  content: "";
+  display: inline-block;
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  background: #97aba7;
+  margin-right: 9px;
+}
+#computerList [data-online="true"] strong::before {
+  background: #00826e;
+}
+#center dialog {
+  text-align: left;
+  width: min(92vw, 390px);
+  border: 0;
+  border-radius: 20px;
+  padding: 22px;
+  background: #f5faf8;
+  color: #102f30;
+}
+#center dialog::backdrop {
+  background: #031b1d99;
+}
+#center dialog label {
+  display: block;
+  margin: 14px 0;
+  font-size: 14px;
+}
+#center dialog input {
+  margin-top: 6px;
+}
+#center dialog p {
+  font-size: 14px;
+  margin: 12px 0;
+}
+#center dialog button {
+  color: #00695f;
+  background: transparent;
+  margin-top: 8px;
+}
+#center dialog #register,
+#center dialog #login,
+#center dialog #savedCode,
+#center dialog #saveAlias {
+  background: #00695f;
+  color: white;
+}
+#center #setupError,
+#center dialog #forget {
+  color: #a52c14;
+}
+#codeText {
+  display: block;
+  user-select: text;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}

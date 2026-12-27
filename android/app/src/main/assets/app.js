@@ -8,7 +8,7 @@ let pc,
   timeout,
   generation = 0,
   busy = false;
-let token = JSON.parse(localStorage.device || "null");
+let token = null;
 const SIGNAL = "wss://broker.emqx.io:8084/mqtt";
 let standby = null,
   expiry;
@@ -19,7 +19,7 @@ function discardStandby() {
   old?.end(true);
 }
 function prepareSignal() {
-  if (!token || busy || standby || document.hidden) return;
+  if (!book.list.length || busy || standby || document.hidden) return;
   const client = (standby = mqtt.connect(SIGNAL, {
     reconnectPeriod: 0,
     connectTimeout: 9000,
@@ -76,22 +76,27 @@ function home(message) {
     $("retryStatus").textContent = message;
     return;
   }
-  if (!token) discardStandby();
+  if (!book.list.length) discardStandby();
   else if (!busy) prepareSignal();
   window.LocalNetwork?.landscape(false);
   $("scanner").hidden = true;
   $("desk").hidden = true;
   $("home").hidden = false;
-  $("headline").textContent = token ? "我的电脑" : "连接你的电脑";
-  $("start").textContent = busy ? "取消" : token ? "连接电脑" : "扫码绑定";
+  $("start").textContent = busy ? "取消" : "连接电脑";
   $("status").textContent =
-    message || (token ? "请保持电脑端运行。" : "扫描电脑端显示的配对码");
-  $("settings").hidden = !token || busy;
+    message ||
+    (book.me?.url
+      ? "输入 ID 或选择已授权电脑"
+      : "仅扫码 · 配置目录后可使用 ID");
+  $("settings").hidden = true;
+  renderDevices();
+  if (!busy) refreshDevices();
   $("device").close();
   $("wake").hidden = $("forget").hidden = !token || busy;
   $("macForm").hidden = true;
 }
 home();
+initDevices();
 $("settings").onclick = () => $("device").showModal();
 $("done").onclick = () => $("device").close();
 $("cancelScan").onclick = () => end("已取消扫码");
@@ -99,6 +104,12 @@ window.handleBack = () => {
   if (recovery.open) {
     end("已取消重连");
     return true;
+  }
+  for (const id of ["setup", "passwordBox", "newCode"]) {
+    if ($(id).open) {
+      if (id !== "newCode") $(id).close();
+      return true;
+    }
   }
   if ($("device").open) {
     $("device").close();
@@ -224,6 +235,7 @@ window.addEventListener("offline", window.networkChanged);
 
 function end(message) {
   connectedOnce = false;
+  token = null;
   retries = 0;
   cleanup();
   thawView();
@@ -241,7 +253,7 @@ function cleanup() {
   clearTimeout(timeout);
   stopCamera();
   release();
-  send(["bye"]);
+  if (!connectedOnce) send(["bye"]);
   dc = null;
   pc?.close();
   broker?.end(true);
@@ -251,33 +263,42 @@ function cleanup() {
 }
 $("leave").onclick = () => end("连接已断开");
 $("forget").onclick = () => {
-  if (confirm("忘记后需要在电脑端重置配对。")) {
-    localStorage.clear();
+  if (confirm("从本机移除这台电脑？电脑端仍可单独撤销授权。")) {
+    book.list = book.list.filter((x) => x.uid !== editing.uid);
+    persist();
     token = null;
     home();
   }
 };
 $("wake").onclick = () => {
-  $("mac").value = localStorage.mac || "";
+  $("mac").value = editing.mac || "";
   $("macForm").hidden = false;
 };
 $("macForm").onsubmit = (e) => {
   e.preventDefault();
-  localStorage.mac = $("mac").value.trim();
+  editing.mac = $("mac").value.trim();
+  persist();
   home(
-    LocalNetwork.send(localStorage.mac)
+    LocalNetwork.send(editing.mac)
       ? "已发送唤醒包，请稍后连接。"
       : "请检查网卡地址和网络。",
   );
 };
-$("start").onclick = async () => {
+async function begin(saved = null, id = null, password = null) {
   if (busy) return end("已取消");
+  token = saved;
   busy = true;
   flow = crypto.randomUUID();
   attempt = 0;
   const g = ++generation;
   home(token ? "正在连接" : "将镜头对准二维码");
   try {
+    if (id) {
+      home("正在查找电脑…");
+      const t = await directory("ticket", { name: id });
+      if (g === generation) return await connect({ ...t, password }, g);
+      return;
+    }
     if (token) return await connect(token, g);
     $("home").hidden = true;
     $("scanner").hidden = false;
@@ -320,11 +341,12 @@ $("start").onclick = async () => {
       }
       await new Promise((r) => setTimeout(r, 180));
     }
-  } catch {
+  } catch (err) {
+    if (id && g === generation) return end(err.message);
     if (g === generation)
       end("无法配对，请检查相机权限、二维码和 WebView 版本。");
   }
-};
+}
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (b) => btoa(String.fromCharCode(...b));
 async function connect(t, g) {
@@ -386,6 +408,11 @@ async function connect(t, g) {
   function ready() {
     clearTimeout(timeout);
     connectedOnce = true;
+    const savedPC = book.list.find((x) => x.uid === token?.uid);
+    if (savedPC) {
+      savedPC.last = Date.now();
+      persist();
+    }
     // Only a stable connection clears the retry budget.
     setTimeout(() => {
       if (g === generation && channel.readyState === "open") retries = 0;
@@ -418,7 +445,10 @@ async function connect(t, g) {
       send(["accept", v.room]);
     }
     if (op === "saved" && replacement) {
-      localStorage.device = JSON.stringify(replacement);
+      if ($("remember").checked && !rememberPC(replacement)) {
+        end("无法安全保存授权，请检查手机存储。");
+        return;
+      }
       token = replacement;
       ready();
     }
@@ -472,6 +502,13 @@ async function connect(t, g) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const body = JSON.stringify({
       ...fields,
+      ...(fields.type === "offer" && !token
+        ? {
+            phone: { uid: book.me.uid, name: book.me.name },
+            password: t.password,
+            remember: $("remember").checked,
+          }
+        : {}),
       nonce,
       flow,
       attempt,
@@ -550,6 +587,13 @@ async function connect(t, g) {
           data.slice(12),
         );
       const res = JSON.parse(new TextDecoder().decode(body));
+      if (
+        g === generation &&
+        res.nonce === nonce &&
+        res.type === "error" &&
+        !answered
+      )
+        return end(res.message);
       if (
         !answered &&
         res.nonce === nonce &&

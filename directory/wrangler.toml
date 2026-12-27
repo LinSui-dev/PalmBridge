@@ -1,0 +1,9 @@
+name = "palmbridge-directory"
+main = "worker.mjs"
+compatibility_date = "2025-06-01"
+[observability]
+enabled = false
+[[d1_databases]]
+binding = "DB"
+database_name = "palmbridge-directory"
+database_id = "REPLACE_WITH_D1_ID"

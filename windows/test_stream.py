@@ -4,7 +4,7 @@ from unittest.mock import patch
 import av
 from aiortc.codecs.base import EncoderConfig
 from aiortc.mediastreams import VIDEO_TIME_BASE
-from network import validate
+from cloudrelay import validate
 from stream import DesktopEncoder, Quality
 
 
