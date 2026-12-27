@@ -9,7 +9,34 @@ let pc,
   generation = 0,
   busy = false;
 let token = JSON.parse(localStorage.device || "null");
+const SIGNAL = "wss://broker.emqx.io:8084/mqtt";
+let standby = null,
+  expiry;
+function discardStandby() {
+  clearTimeout(expiry);
+  const old = standby;
+  standby = null;
+  old?.end(true);
+}
+function prepareSignal() {
+  if (!token || busy || standby || document.hidden) return;
+  const client = (standby = mqtt.connect(SIGNAL, {
+    reconnectPeriod: 0,
+    connectTimeout: 9000,
+  }));
+  const clear = () => {
+    if (standby === client) discardStandby();
+  };
+  client.once("error", clear);
+  client.once("close", clear);
+  expiry = setTimeout(clear, 45000);
+}
+document.addEventListener("visibilitychange", () =>
+  document.hidden ? discardStandby() : prepareSignal(),
+);
 function home(message) {
+  if (!token) discardStandby();
+  else if (!busy) prepareSignal();
   window.LocalNetwork?.landscape(false);
   $("scanner").hidden = true;
   $("desk").hidden = true;
@@ -226,48 +253,84 @@ async function connect(t, g) {
   };
   const topic = "palmbridge/" + t.room + "/",
     nonce = crypto.randomUUID();
-  const client = (broker = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
-    reconnectPeriod: 0,
-  }));
+  clearTimeout(expiry);
+  const client = (broker =
+    standby || mqtt.connect(SIGNAL, { reconnectPeriod: 0 }));
+  standby = null;
   client.on("error", () => {
     if (g === generation && broker) end("协调服务不可用，请换网重试。");
   });
-  client.on("connect", () =>
-    client.subscribe(topic + "answer", async (err) => {
+  // Start gathering while the broker handshakes. Keep late public candidates.
+  let published = false,
+    chain = Promise.resolve();
+
+  let answered = false;
+  async function publish(fields) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const body = JSON.stringify({ ...fields, nonce, time: Date.now() / 1000 });
+    const data = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      new TextEncoder().encode(body),
+    );
+    if (g === generation && broker === client)
+      client.publish(
+        topic + "offer",
+        encode([...iv, ...new Uint8Array(data)]),
+        { qos: 1 },
+      );
+  }
+  function enqueue(fields) {
+    chain = chain
+      .then(() => publish(fields))
+      .catch(() => {
+        if (g === generation && broker === client)
+          end("网络地址发送失败，请重试。");
+      });
+  }
+  p.onicecandidate = ({ candidate: c }) => {
+    if (g !== generation || broker !== client) return;
+    if (c && !c.candidate) return;
+    const fields = {
+      type: "candidate",
+      candidate: c?.candidate ?? null,
+      mid: c?.sdpMid,
+      index: c?.sdpMLineIndex,
+    };
+    if (published) enqueue(fields);
+  };
+  const preparing = p
+    .createOffer()
+    .then((o) => p.setLocalDescription(o))
+    .then(() => new Promise((resolve) => setTimeout(resolve, 180)))
+    .catch(() => false);
+  const subscribe = () =>
+    client.subscribe(topic + "answer", { qos: 1 }, async (err) => {
       if (g !== generation || err) return;
       failure = "未收到电脑应答。请检查电脑端是否在线、两端时间和配对状态。";
       home("正在等待电脑应答…");
-      try {
-        await p.setLocalDescription(await p.createOffer());
-        if (p.iceGatheringState !== "complete")
-          await new Promise((r) => {
-            p.onicegatheringstatechange = () => {
-              if (p.iceGatheringState === "complete") r();
-            };
-            setTimeout(r, 5500);
-          });
-        if (g !== generation) return;
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const body = JSON.stringify({
-          type: "offer",
-          sdp: p.localDescription.sdp,
-          time: Date.now() / 1000,
-          nonce,
-        });
-        const data = await crypto.subtle.encrypt(
-          { name: "AES-GCM", iv },
-          key,
-          new TextEncoder().encode(body),
-        );
-        client.publish(
-          topic + "offer",
-          encode([...iv, ...new Uint8Array(data)]),
-        );
-      } catch {
+      if ((await preparing) === false) {
         if (g === generation) end("无法发起连接，请更新系统 WebView。");
+        return;
       }
-    }),
-  );
+      if (g !== generation) return;
+      const sdp = p.localDescription.sdp;
+      enqueue({ type: "offer", sdp });
+      published = true;
+      for (const delay of [1800, 4600, 9500, 16000]) {
+        setTimeout(() => {
+          if (
+            !answered &&
+            g === generation &&
+            broker === client &&
+            p.localDescription
+          )
+            enqueue({ type: "offer", sdp: p.localDescription.sdp });
+        }, delay);
+      }
+    });
+  if (client.connected) subscribe();
+  else client.once("connect", subscribe);
   client.on("message", async (_, msg) => {
     if (g !== generation || msg.length > 100000) return;
     try {
@@ -278,7 +341,13 @@ async function connect(t, g) {
           data.slice(12),
         );
       const res = JSON.parse(new TextDecoder().decode(body));
-      if (res.nonce === nonce && res.type === "answer" && g === generation) {
+      if (
+        !answered &&
+        res.nonce === nonce &&
+        res.type === "answer" &&
+        g === generation
+      ) {
+        answered = true;
         failure =
           {
             off: "直连失败，请在电脑端设置备用 TURN 中继。",

@@ -29,7 +29,13 @@ async def run():
     events = []
     device = []
     t = fresh()
-    s = Session(t, False, print, TestDesktop, events.append, device.append)
+
+    def record(event):
+        if event[0] == "pointer":
+            return ["position", 0.5, 0.5, event[-1], 1920, 1080]
+        events.append(event)
+
+    s = Session(t, False, print, TestDesktop, record, device.append)
     try:
         async with async_playwright() as driver:
             browser = await driver.chromium.launch(channel="msedge")
@@ -91,6 +97,18 @@ async def run():
                     """async ()=>{const stats=await pc.getStats();return [...stats.values()].filter(s=>s.type==="inbound-rtp").map(s=>[stats.get(s.codecId)?.mimeType,s.framesDecoded])}"""
                 )
             )
+            assert await page.evaluate(
+                "!marker.hidden && surface.clientHeight===innerHeight"
+            )
+            await page.click("#more")
+            await page.click("#switchSide")
+            assert await page.evaluate("surface.getBoundingClientRect().left>0")
+            await page.click("#fold")
+            assert await page.evaluate("surface.clientWidth===innerWidth")
+            await page.click("#expand")
+            await page.evaluate("zoom=4;layout();moveBy(2,0);moveBy(2,0);moveBy(2,0)")
+            assert await page.evaluate("Math.abs((pointer.u-.5)*1919-1)<.01")
+            await page.click("#fit")
             await page.tap("#mode")
             await page.touchscreen.tap(400, 152)
             await page.click("#keyboard")
@@ -99,12 +117,22 @@ async def run():
             await asyncio.sleep(0.5)
             print(events)
             assert ["left"] in events and ["text", "测试"] in events
+            await page.click("#more")
             await page.click("#leave")
             assert not await page.evaluate("window.isLandscape")
+            await page.click("#settings")
+            assert await page.locator("#wake").is_visible()
+            await page.click("#done")
             await asyncio.sleep(1)
+            started = asyncio.get_running_loop().time()
             await page.click("#start")
             await page.locator("#desk").wait_for(state="visible", timeout=39000)
-            print("reconnect OK")
+            await page.locator("#screenVideo").wait_for(state="visible", timeout=39000)
+            print("reconnect visible s", asyncio.get_running_loop().time() - started)
+            await page.evaluate(
+                "new Promise(r=>screenVideo.requestVideoFrameCallback(()=>r(true)))"
+            )
+            print("reconnect decoded s", asyncio.get_running_loop().time() - started)
             await browser.close()
     finally:
         await s.close()

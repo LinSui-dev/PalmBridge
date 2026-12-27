@@ -6,14 +6,16 @@ import time
 
 import paho.mqtt.client as mqtt
 from aiortc import (
+    RTCBundlePolicy,
     RTCConfiguration,
     RTCIceServer,
     RTCPeerConnection,
     RTCRtpSender,
     RTCSessionDescription,
 )
+from aiortc.sdp import candidate_from_sdp
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from network import read_relay
+from network import RELAY, read_relay
 
 
 def fresh():
@@ -54,9 +56,71 @@ class Session:
         self.client.on_message = self.message
         self.client.connect_async("broker.emqx.io", 8084)
         self.client.loop_start()
+        self.spare = None
+        self.active_nonce = None
+        self.answer = None
+        self.pending = []
+        self.remote_ready = False
+        self.consumed = asyncio.Event()
+        self.warmer = self.loop.create_task(self.warm_idle())
+
+    @staticmethod
+    def peer(servers):
+        return RTCPeerConnection(
+            RTCConfiguration(
+                iceServers=servers, bundlePolicy=RTCBundlePolicy.MAX_BUNDLE
+            )
+        )
+
+    async def warm_idle(self):
+        # Only gather addresses. Never capture, encode or reserve TURN quota in standby.
+        while not self.closed:
+            self.consumed.clear()
+            if not RELAY.exists():
+                pc = self.peer([RTCIceServer("stun:stun.cloudflare.com:3478")])
+                try:
+                    video = pc.addTransceiver("video", direction="sendonly")
+                    ice = video.sender.transport.transport.iceGatherer
+                    await ice.gather()
+                    if ice.getLocalCandidates() and not self.closed:
+                        old, self.spare = self.spare, (pc, time.monotonic())
+                        pc = None
+                        if old:
+                            await old[0].close()
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    if pc is not None:
+                        await pc.close()
+            try:
+                await asyncio.wait_for(self.consumed.wait(), timeout=20)
+            except asyncio.TimeoutError:
+                pass
+
+    async def trickle(self, data):
+        pc = self.pc
+        if (
+            not pc
+            or data["nonce"] != self.active_nonce
+            or pc.connectionState == "connected"
+        ):
+            return
+        raw = data.get("candidate")
+        if raw is not None:
+            if not raw.startswith("candidate:") or len(raw) > 2048:
+                return
+            candidate = candidate_from_sdp(raw[10:])
+            candidate.sdpMid = data.get("mid")
+            candidate.sdpMLineIndex = data.get("index")
+        else:
+            candidate = None
+        if self.remote_ready:
+            await pc.addIceCandidate(candidate)
+        elif len(self.pending) < 64:
+            self.pending.append(candidate)
 
     def online(self, client, *args):
-        client.subscribe("palmbridge/" + self.token["room"] + "/offer")
+        client.subscribe("palmbridge/" + self.token["room"] + "/offer", qos=1)
         self.ui("等待手机连接")
 
     def message(self, client, userdata, msg):
@@ -66,17 +130,26 @@ class Session:
             )
 
     async def offer(self, payload, topic):
-        if (
-            self.closed
-            or self.pc
-            or topic != "palmbridge/" + self.token["room"] + "/offer"
-        ):
+        if self.closed or topic != "palmbridge/" + self.token["room"] + "/offer":
             return
         try:
             data = unpack(self.token, payload)
             now = time.time()
             self.seen = {k: v for k, v in self.seen.items() if v > now}
             nonce = data["nonce"]
+            if data["type"] == "candidate" and abs(now - data["time"]) <= 60:
+                await self.trickle(data)
+                return
+            if self.pc:
+                if (
+                    data["type"] == "offer"
+                    and abs(now - data["time"]) <= 60
+                    and nonce == self.active_nonce
+                    and self.answer
+                    and self.pc.connectionState != "connected"
+                ):
+                    self.client.publish(topic[:-5] + "answer", self.answer, qos=1)
+                return
             if (
                 nonce in self.seen
                 or abs(now - data["time"]) > 60
@@ -95,7 +168,20 @@ class Session:
                 relay_state = "unavailable"
         except Exception:
             relay_state = "invalid"
-        pc = self.pc = RTCPeerConnection(RTCConfiguration(servers))
+        spare, self.spare = self.spare, None
+        if spare:
+            self.consumed.set()
+        if spare and relay_state == "off" and time.monotonic() - spare[1] < 32:
+            pc = spare[0]
+        else:
+            if spare:
+                self.loop.create_task(spare[0].close())
+            pc = self.peer(servers)
+        self.pc = pc
+        self.answer = None
+        self.active_nonce = nonce
+        self.pending = []
+        self.remote_ready = False
         self.ui("正在建立直连")
         authorized = self.paired
         replacement = fresh()
@@ -144,6 +230,13 @@ class Session:
 
         try:
             await pc.setRemoteDescription(RTCSessionDescription(data["sdp"], "offer"))
+            if self.pc is not pc:
+                return
+            self.remote_ready = True
+            # Resolve mDNS candidates concurrently instead of blocking the answer on each interface.
+            if self.pending:
+                await asyncio.gather(*(pc.addIceCandidate(c) for c in self.pending))
+            self.pending.clear()
             track = self.track()
             pc.addTrack(track)
             codecs = RTCRtpSender.getCapabilities("video").codecs
@@ -155,18 +248,16 @@ class Session:
             if " typ relay" in pc.localDescription.sdp:
                 relay_state = "ready"
             if self.pc is pc and not self.closed:
-                self.client.publish(
-                    topic[:-5] + "answer",
-                    pack(
-                        self.token,
-                        dict(
-                            nonce=nonce,
-                            type="answer",
-                            sdp=pc.localDescription.sdp,
-                            relay=relay_state,
-                        ),
+                self.answer = pack(
+                    self.token,
+                    dict(
+                        nonce=nonce,
+                        type="answer",
+                        sdp=pc.localDescription.sdp,
+                        relay=relay_state,
                     ),
                 )
+                self.client.publish(topic[:-5] + "answer", self.answer, qos=1)
             await asyncio.sleep(20)
             if pc.connectionState != "connected" or not authorized:
                 await self.drop(pc)
@@ -183,6 +274,11 @@ class Session:
     async def close(self):
         self.closed = True
         self.client.disconnect()
+        self.warmer.cancel()
+        await asyncio.gather(self.warmer, return_exceptions=True)
+        if self.spare:
+            await self.spare[0].close()
+            self.spare = None
         if self.pc:
             await self.drop(self.pc)
         await asyncio.to_thread(self.client.loop_stop)
