@@ -213,6 +213,7 @@ async def main():
         while not messages.empty():
             status.config(text=messages.get())
         root.update()
+        tray.pump()
         await asyncio.sleep(0.012)
     monitor.cancel()
     await asyncio.gather(monitor, return_exceptions=True)
