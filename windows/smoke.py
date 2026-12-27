@@ -6,17 +6,30 @@ import io
 import json
 from pathlib import Path
 
+import av
 import qrcode
 from aiortc import VideoStreamTrack
 from playwright.async_api import async_playwright
 from session import Session, fresh
+from stream import install_encoder
+
+
+class TestDesktop(VideoStreamTrack):
+    async def recv(self):
+        pts, base = await self.next_timestamp()
+        frame = av.VideoFrame(1920, 1080, "nv12")
+        for plane, value in zip(frame.planes, (48, 128)):
+            plane.update(bytes([value]) * plane.buffer_size)
+        frame.pts, frame.time_base = pts, base
+        return frame
 
 
 async def run():
+    install_encoder()
     events = []
     device = []
     t = fresh()
-    s = Session(t, False, print, VideoStreamTrack, events.append, device.append)
+    s = Session(t, False, print, TestDesktop, events.append, device.append)
     try:
         async with async_playwright() as driver:
             browser = await driver.chromium.launch(channel="msedge")
@@ -37,6 +50,9 @@ async def run():
                 )
 
             await page.route("https://palm.invalid/**", serve)
+            await page.add_init_script(
+                "window.LocalNetwork={landscape:flag=>window.isLandscape=flag}"
+            )
             await page.goto("https://palm.invalid/index.html")
             await asyncio.sleep(2)
             buf = io.BytesIO()
@@ -56,17 +72,25 @@ async def run():
             }""",
                 base64.b64encode(buf.getvalue()).decode(),
             )
+            assert not await page.evaluate("window.isLandscape")
             await page.click("#start")
             try:
                 await page.locator("#screenVideo").wait_for(
                     state="visible", timeout=39000
                 )
-                await asyncio.sleep(1)
+                await asyncio.sleep(3)
             except Exception:
                 print(await page.locator("#status").text_content())
                 raise
             assert device and device[0] != t
-            assert await page.evaluate("screenVideo.videoWidth>0")
+            assert await page.evaluate(
+                "window.isLandscape && screenVideo.videoWidth===1920 && screenVideo.videoHeight===1080"
+            )
+            print(
+                await page.evaluate(
+                    """async ()=>{const stats=await pc.getStats();return [...stats.values()].filter(s=>s.type==="inbound-rtp").map(s=>[stats.get(s.codecId)?.mimeType,s.framesDecoded])}"""
+                )
+            )
             await page.tap("#mode")
             await page.touchscreen.tap(400, 152)
             await page.click("#keyboard")
@@ -76,6 +100,7 @@ async def run():
             print(events)
             assert ["left"] in events and ["text", "测试"] in events
             await page.click("#leave")
+            assert not await page.evaluate("window.isLandscape")
             await asyncio.sleep(1)
             await page.click("#start")
             await page.locator("#desk").wait_for(state="visible", timeout=39000)

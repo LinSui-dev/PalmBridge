@@ -17,8 +17,7 @@ function home(message) {
   $("headline").textContent = token ? "我的电脑" : "连接你的电脑";
   $("start").textContent = busy ? "取消" : token ? "连接电脑" : "扫码绑定";
   $("status").textContent =
-    message ||
-    (token ? "请保持电脑端运行。" : "扫描电脑端显示的配对码");
+    message || (token ? "请保持电脑端运行。" : "扫描电脑端显示的配对码");
   $("wake").hidden = $("forget").hidden = !token || busy;
   $("macForm").hidden = true;
 }
@@ -139,10 +138,8 @@ const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (b) => btoa(String.fromCharCode(...b));
 async function connect(t, g) {
   home("正在联系协调服务…");
-  timeout = setTimeout(
-    () => end("连接超时。检查电脑状态、配对和网络，或切换网络后重试。"),
-    35000,
-  );
+  let failure = "无法联系协调服务，请检查网络是否允许 WSS 8084 端口。";
+  timeout = setTimeout(() => end(failure), 35000);
   const key = await crypto.subtle.importKey(
     "raw",
     bytes(t.key),
@@ -152,12 +149,23 @@ async function connect(t, g) {
   );
   if (g !== generation) return;
   const p = (pc = new RTCPeerConnection({
-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    iceServers: [
+      {
+        urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"],
+      },
+    ],
   }));
-  p.addTransceiver("video", { direction: "recvonly" });
+  const videoRx = p.addTransceiver("video", { direction: "recvonly" });
+  const supported = RTCRtpReceiver.getCapabilities?.("video")?.codecs;
+  if (supported && videoRx.setCodecPreferences) {
+    const rank = (c) => (c.mimeType.toLowerCase() === "video/h264" ? 0 : 1);
+    videoRx.setCodecPreferences(
+      [...supported].sort((a, b) => rank(a) - rank(b)),
+    );
+  }
   const channel = (dc = p.createDataChannel("input"));
   channel.onclose = () => {
-    if (g === generation) end("电脑已断开");
+    if (g === generation) end($("desk").hidden ? failure : "电脑已断开");
   };
   channel.onopen = () => {
     if (g !== generation) return;
@@ -191,13 +199,15 @@ async function connect(t, g) {
   };
   p.ontrack = (e) => {
     if (g === generation) {
+      if ("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0;
+      if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0;
       video.srcObject = new MediaStream([e.track]);
       video.play();
     }
   };
   p.onconnectionstatechange = () => {
     if (g === generation && p.connectionState === "failed")
-      end("无法直连，请更换网络。");
+      end($("desk").hidden ? failure : "连接中断，请重新连接。");
   };
   const topic = "palmbridge/" + t.room + "/",
     nonce = crypto.randomUUID();
@@ -210,7 +220,8 @@ async function connect(t, g) {
   client.on("connect", () =>
     client.subscribe(topic + "answer", async (err) => {
       if (g !== generation || err) return;
-      home("正在尝试点对点直连…");
+      failure = "未收到电脑应答。请检查电脑端是否在线、两端时间和配对状态。";
+      home("正在等待电脑应答…");
       try {
         await p.setLocalDescription(await p.createOffer());
         if (p.iceGatheringState !== "complete")
@@ -252,8 +263,25 @@ async function connect(t, g) {
           data.slice(12),
         );
       const res = JSON.parse(new TextDecoder().decode(body));
-      if (res.nonce === nonce && res.type === "answer")
-        await p.setRemoteDescription(res);
+      if (res.nonce === nonce && res.type === "answer" && g === generation) {
+        failure =
+          {
+            off: "直连失败，请在电脑端设置备用 TURN 中继。",
+            unavailable: "直连失败，电脑未获得中继地址。请检查中继账号和网络。",
+            invalid: "直连失败，电脑端中继配置无法读取，请重新保存。",
+            ready: "直连和中继均未接通，请检查移动网络或换网重试。",
+          }[res.relay] || "直连失败，请更新电脑端后重试。";
+        home(
+          res.relay === "ready"
+            ? "正在连接，备用中继已就绪…"
+            : "正在建立点对点连接…",
+        );
+        try {
+          await p.setRemoteDescription(res);
+        } catch {
+          if (g === generation) end("媒体协商失败，请更新双端版本。");
+        }
+      }
     } catch {}
   });
 }

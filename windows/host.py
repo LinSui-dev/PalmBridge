@@ -9,14 +9,13 @@ import time
 import tkinter as tk
 from pathlib import Path
 
-import mss
 import qrcode
 import win32api as api
 import win32crypt
-from aiortc import VideoStreamTrack
-from av import VideoFrame
+from network import configure
 from PIL import Image, ImageTk
 from session import Session, fresh
+from stream import Desktop, install_encoder
 from tray import Tray
 
 user = ctypes.windll.user32
@@ -34,37 +33,6 @@ def save(token):
         )
     )
     tmp.replace(path)
-
-
-class Desktop(VideoStreamTrack):
-    def __init__(self):
-        super().__init__()
-        self.screen = mss.MSS()
-        self.monitor = next(
-            m for m in self.screen.monitors[1:] if m["left"] == m["top"] == 0
-        )
-
-    def stop(self):
-        super().stop()
-        self.screen.close()
-
-    async def recv(self):
-        from fractions import Fraction
-
-        pts, base = int(time.monotonic() * 90000), Fraction(1, 90000)
-        shot = self.screen.grab(self.monitor)
-        image = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-        x, y = api.GetCursorPos()
-        from PIL import ImageDraw
-
-        ImageDraw.Draw(image).ellipse(
-            (x - 6, y - 6, x + 6, y + 6), outline="white", fill="#00796b", width=2
-        )
-        image.thumbnail((1600, 1000), Image.Resampling.BILINEAR)
-        frame = VideoFrame.from_image(image)
-        frame.pts, frame.time_base = pts, base
-        await asyncio.sleep(0.045)
-        return frame
 
 
 def text_input(text):
@@ -161,6 +129,14 @@ async def main():
         pady=9,
         font=("Microsoft YaHei UI", 11),
     ).pack()
+    tk.Button(
+        root,
+        text="备用中继设置",
+        command=lambda: configure(root, status),
+        bg=bg,
+        fg=green,
+        relief="flat",
+    ).pack()
     quit_now = tk.BooleanVar()
 
     def toggle():
@@ -222,12 +198,30 @@ async def main():
 
 
 if __name__ == "__main__":
+    install_encoder()
     if "--self-test" in sys.argv:
         root = tk.Tk()
         root.withdraw()
         image = ImageTk.PhotoImage(qrcode.make("PalmBridge").convert("RGB"))
         track = Desktop()
-        assert asyncio.run(track.recv()).width > 0
+        from aiortc.codecs.base import EncoderConfig
+        from stream import DesktopEncoder
+
+        frame = asyncio.run(track.recv())
+        assert frame.width > 0
+        assert DesktopEncoder().encode(
+            frame, config=EncoderConfig(max_payload_size=1200)
+        )[0]
+        tray = Tray(
+            root,
+            tk.Label(root),
+            tk.BooleanVar(),
+            lambda: None,
+            lambda: None,
+            lambda: None,
+        )
+        root.update()
+        tray.close()
         track.stop()
         root.destroy()
     else:

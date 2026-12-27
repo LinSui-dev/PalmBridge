@@ -9,9 +9,11 @@ from aiortc import (
     RTCConfiguration,
     RTCIceServer,
     RTCPeerConnection,
+    RTCRtpSender,
     RTCSessionDescription,
 )
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from network import read_relay
 
 
 def fresh():
@@ -84,9 +86,16 @@ class Session:
             self.seen[nonce] = now + 125
         except Exception:
             return
-        pc = self.pc = RTCPeerConnection(
-            RTCConfiguration([RTCIceServer("stun:stun.l.google.com:19302")])
-        )
+        servers = [RTCIceServer("stun:stun.cloudflare.com:3478")]
+        relay_state = "off"
+        try:
+            relay = read_relay()
+            if relay:
+                servers.append(relay)
+                relay_state = "unavailable"
+        except Exception:
+            relay_state = "invalid"
+        pc = self.pc = RTCPeerConnection(RTCConfiguration(servers))
         self.ui("正在建立直连")
         authorized = self.paired
         replacement = fresh()
@@ -134,13 +143,25 @@ class Session:
         try:
             await pc.setRemoteDescription(RTCSessionDescription(data["sdp"], "offer"))
             pc.addTrack(self.track())
+            codecs = RTCRtpSender.getCapabilities("video").codecs
+            codecs.sort(key=lambda c: c.mimeType.lower() != "video/h264")
+            for transceiver in pc.getTransceivers():
+                if transceiver.kind == "video":
+                    transceiver.setCodecPreferences(codecs)
             await pc.setLocalDescription(await pc.createAnswer())
+            if " typ relay" in pc.localDescription.sdp:
+                relay_state = "ready"
             if self.pc is pc and not self.closed:
                 self.client.publish(
                     topic[:-5] + "answer",
                     pack(
                         self.token,
-                        dict(nonce=nonce, type="answer", sdp=pc.localDescription.sdp),
+                        dict(
+                            nonce=nonce,
+                            type="answer",
+                            sdp=pc.localDescription.sdp,
+                            relay=relay_state,
+                        ),
                     ),
                 )
             await asyncio.sleep(20)
