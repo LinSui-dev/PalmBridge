@@ -2,12 +2,32 @@ package dev.palmbridge;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.webkit.*;
 import java.net.*;
 import java.io.*;
 
 public class Main extends Activity {
     private WebView view;
+    private ConnectivityManager networks;
+    private final ConnectivityManager.NetworkCallback changes = new ConnectivityManager.NetworkCallback() {
+        private Network last;
+        @Override public void onAvailable(Network network) {
+            Network previous = last;
+            last = network;
+            if (previous != null && !network.equals(previous)) notifyPage();
+        }
+        @Override public void onLost(Network network) {
+            if (network.equals(last)) notifyPage();
+        }
+        private void notifyPage() {
+            runOnUiThread(() -> {
+                if (!isDestroyed() && !isFinishing())
+                    view.evaluateJavascript("window.networkChanged?.()", null);
+            });
+        }
+    };
     private PermissionRequest camera;
     private static final String HOME = "https://palm.invalid/";
 
@@ -55,6 +75,8 @@ public class Main extends Activity {
             public void onPermissionRequestCanceled(PermissionRequest r) { camera = null; }
         });
         view.addJavascriptInterface(new Wake(), "LocalNetwork");
+        networks = getSystemService(ConnectivityManager.class);
+        networks.registerDefaultNetworkCallback(changes);
         view.loadUrl(HOME+"index.html");
     }
 
@@ -111,6 +133,7 @@ public class Main extends Activity {
         super.onPause();
     }
     protected void onDestroy() {
+        networks.unregisterNetworkCallback(changes);
         view.destroy();
         super.onDestroy();
     }

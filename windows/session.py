@@ -38,6 +38,10 @@ def unpack(token, payload):
 
 class Session:
     def __init__(self, token, paired, ui, track, control, save, guard=None):
+        self.attempt = 0
+        self.flow = None
+        self.blocked_flow = None
+        self.channel = None
         self.guard = guard
         self.token, self.paired, self.ui = token, paired, ui
         self.track, self.control, self.save = track, control, save
@@ -141,6 +145,26 @@ class Session:
             if data["type"] == "candidate" and abs(now - data["time"]) <= 60:
                 await self.trickle(data)
                 return
+            flow = data.get("flow")
+            if flow is not None and (not isinstance(flow, str) or len(flow) != 36):
+                return
+            if flow and flow == self.blocked_flow:
+                return
+            if (
+                self.pc
+                and self.paired
+                and flow
+                and flow == self.flow
+                and data["type"] == "offer"
+                and nonce not in self.seen
+                and abs(now - data["time"]) <= 60
+                and type(data.get("attempt")) is int
+                and data["attempt"] > self.attempt
+            ):
+                # Detach synchronously. Late callbacks cannot close the replacement.
+                old, self.pc = self.pc, None
+                self.control(["release"])
+                self.loop.create_task(old.close())
             if self.pc:
                 if (
                     data["type"] == "offer"
@@ -156,6 +180,8 @@ class Session:
                 or abs(now - data["time"]) > 60
                 or data["type"] != "offer"
             ):
+                return
+            if flow and flow == self.flow and data.get("attempt", 0) <= self.attempt:
                 return
             self.seen[nonce] = now + 125
         except Exception:
@@ -179,6 +205,9 @@ class Session:
             if spare:
                 self.loop.create_task(spare[0].close())
             pc = self.peer(servers)
+        self.flow = flow
+        self.attempt = data.get("attempt") if type(data.get("attempt")) is int else 0
+        self.channel = None
         self.pc = pc
         self.answer = None
         self.active_nonce = nonce
@@ -195,6 +224,10 @@ class Session:
 
         @pc.on("datachannel")
         def channel(dc):
+            if self.pc is not pc:
+                return
+            self.channel = dc
+
             @dc.on("close")
             def end():
                 asyncio.create_task(self.drop(pc))
@@ -217,11 +250,16 @@ class Session:
                             self.online(self.client)
                             dc.send('["saved"]')
                         return
+                    if event[0] == "quality" and len(event) == 3:
+                        track.quality.feedback(event[1], event[2])
+                        return
                     if event == ["bye"]:
                         asyncio.create_task(self.drop(pc))
                     else:
                         if event[0] == "pointer":
                             track.local_cursor = True
+                        elif event[0] != "ready" and hasattr(track, "interact"):
+                            track.interact()
                         cursor = self.control(event)
                         if cursor:
                             dc.send(json.dumps(cursor))
@@ -269,6 +307,20 @@ class Session:
                 await self.drop(pc)
         except Exception:
             await self.drop(pc)
+
+    async def disconnect(self):
+        pc = self.pc
+        if not pc:
+            return
+        self.blocked_flow = self.flow
+        if self.channel and self.channel.readyState == "open":
+            try:
+                self.channel.send('["stop"]')
+                await asyncio.sleep(0.15)
+            finally:
+                await self.drop(pc)
+            return
+        await self.drop(pc)
 
     async def drop(self, pc):
         if self.pc is pc:

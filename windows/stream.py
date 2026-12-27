@@ -14,12 +14,52 @@ from aiortc.codecs.h264 import H264Encoder
 from aiortc.mediastreams import VIDEO_TIME_BASE, convert_timebase
 
 
+class Quality:
+    def __init__(self):
+        self.mode = "auto"
+        self.pressure = 0
+        self.changed = time.monotonic()
+        self.preview = False
+        self.refined = False
+        self.sample = None
+
+    def feedback(self, mode, congested):
+        if mode not in ("auto", "720p", "1080p") or type(congested) is not bool:
+            return
+        self.mode = mode
+        self.pressure = max(0, min(6, self.pressure + (2 if congested else -1)))
+
+    def profile(self, raw, now):
+        # Sample different rows cheaply, without copying an entire desktop.
+        sample = raw[::1009]
+        if sample != self.sample:
+            self.sample = sample
+            self.changed = now
+        idle = now - self.changed
+        if self.pressure >= 4:
+            self.preview = True
+        elif self.pressure <= 1:
+            self.preview = False
+        low = self.mode == "720p" or (
+            self.mode == "auto" and self.preview and idle < 1.5
+        )
+        still = idle >= 0.8
+        refresh = still and not self.refined and self.pressure < 4
+        self.refined = still
+        fps = 12 if still else (20 if self.pressure >= 4 else 30)
+        return (720 if low else 1080), fps, refresh
+
+
 class Desktop(VideoStreamTrack):
     def __init__(self):
         super().__init__()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture")
         self.screen = None
         self.local_cursor = False
+        self.quality = Quality()
+        self.fps = 30
+        self.interaction = asyncio.Event()
+        self.active_until = 0
         self.next_frame = 0
         self.contentHint = "detail"
 
@@ -43,6 +83,7 @@ class Desktop(VideoStreamTrack):
                         raw[offset : offset + 4] = (
                             b"\xff" * 4 if r > 16 else b"\x6b\x79\x00\xff"
                         )
+        height_cap, self.fps, refresh = self.quality.profile(raw, time.monotonic())
         frame = av.VideoFrame(width, height, "bgra")
         plane = frame.planes[0]
         if plane.line_size == 4 * width:
@@ -55,21 +96,37 @@ class Desktop(VideoStreamTrack):
                     row * 4 * width : (row + 1) * 4 * width
                 ]
             plane.update(padded)
-        scale = min(1, 1920 / width, 1080 / height)
+        scale = min(1, height_cap * 16 / 9 / width, height_cap / height)
         frame = self.converter.reformat(
             frame,
             width=int(width * scale) // 2 * 2,
             height=int(height * scale) // 2 * 2,
             format="nv12",
         )
+        frame.opaque = (self.quality.pressure, refresh)
         frame.pts = int(time.monotonic() * 90000)
         frame.time_base = VIDEO_TIME_BASE
         return frame
 
+    def interact(self):
+        self.active_until = time.monotonic() + 0.65
+        self.interaction.set()
+
     async def recv(self):
         # One capture per encoder request. A slow frame never creates a backlog.
-        await asyncio.sleep(max(0, self.next_frame - time.monotonic()))
-        self.next_frame = time.monotonic() + 1 / 30
+        now = time.monotonic()
+        delay = self.next_frame - now
+        if delay > 0.034 and self.fps == 12:
+            try:
+                await asyncio.wait_for(self.interaction.wait(), delay)
+            except TimeoutError:
+                pass
+        elif delay > 0:
+            await asyncio.sleep(delay)
+        self.interaction.clear()
+        now = time.monotonic()
+        fps = 30 if now < self.active_until and self.fps == 12 else self.fps
+        self.next_frame = now + 1 / fps
         return await asyncio.get_running_loop().run_in_executor(
             self.executor, self.capture
         )
@@ -107,7 +164,7 @@ class DesktopEncoder(H264Encoder):
                 "preset": "ultrafast",
                 "tune": "zerolatency",
                 "profile": "baseline",
-                "x264-params": "scenecut=0",
+                "x264-params": "scenecut=0:aq-mode=1:aq-strength=0.9",
             }
         )
         codec.open()
@@ -116,7 +173,12 @@ class DesktopEncoder(H264Encoder):
         self.changed = time.monotonic()
 
     def encode(self, frame, *, config, force_keyframe=False):
-        rate = max(450_000, min(10_000_000, config.target_bitrate or 6_000_000))
+        pressure, refresh = frame.opaque or (0, False)
+        force_keyframe |= refresh
+        ceiling = 6_000_000 if frame.height <= 720 else 12_000_000
+        if pressure >= 4:
+            ceiling //= 2
+        rate = max(450_000, min(ceiling, config.target_bitrate or ceiling * 3 // 4))
         try:
             resize = self.codec and (self.codec.width, self.codec.height) != (
                 frame.width,

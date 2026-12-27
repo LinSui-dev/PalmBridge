@@ -84,7 +84,110 @@ function stopCamera() {
   camera.srcObject = null;
   camera.hidden = true;
 }
+let pendingPoint;
+let flow,
+  attempt = 0,
+  retries = 0,
+  connectedOnce = false;
+let retryTimer, networkTimer, statsTimer, graceTimer;
+let mode = localStorage.quality || "auto";
+function chooseQuality(value) {
+  mode = localStorage.quality = value;
+  for (const b of $("quality").children)
+    b.setAttribute("aria-pressed", String(b.dataset.mode === value));
+  send(["quality", mode, false]);
+}
+for (const b of $("quality").children)
+  b.onclick = () => chooseQuality(b.dataset.mode);
+chooseQuality(mode);
+
+function watchVideo(p, g) {
+  let prev,
+    lastFrame = performance.now(),
+    sampling = false;
+  statsTimer = setInterval(async () => {
+    if (document.hidden) {
+      lastFrame = performance.now();
+      prev = null;
+      return;
+    }
+    if (sampling || g !== generation) return;
+    sampling = true;
+    try {
+      const stats = await p.getStats();
+      if (g !== generation) return;
+      stats.forEach((r) => {
+        if (r.type !== "inbound-rtp" || r.kind !== "video") return;
+        if (!prev || r.framesDecoded !== prev.framesDecoded)
+          lastFrame = performance.now();
+        if (prev) {
+          const lost = Math.max(0, r.packetsLost - prev.packetsLost);
+          const packets = r.packetsReceived - prev.packetsReceived;
+          const buffered = r.jitterBufferDelay - prev.jitterBufferDelay;
+          const frames =
+            r.jitterBufferEmittedCount - prev.jitterBufferEmittedCount;
+          const slow =
+            (lost > 2 && lost > packets * 0.025) ||
+            (frames > 0 && buffered / frames > 0.12) ||
+            r.jitter > 0.065;
+          send(["quality", mode, slow]);
+        }
+        prev = r;
+      });
+      if (performance.now() - lastFrame > 8000) recover("画面已中断");
+    } catch {
+      /* ICE and channel events remain active. */
+    } finally {
+      sampling = false;
+    }
+  }, 1500);
+}
+function recover(reason) {
+  if (!connectedOnce || !token) return end(reason);
+  if (retries >= 6) return end("自动重连未成功，请检查电脑和网络后重试。");
+  cleanup();
+  busy = true;
+  const g = generation;
+  const delay = Math.min(8000, 700 * 2 ** retries);
+  retries++;
+  home("正在自动重连 · " + retries + "/6");
+  function retry() {
+    if (g !== generation) return;
+    if (document.hidden || navigator.onLine === false) {
+      $("status").textContent = "等待网络恢复或返回应用…";
+      retryTimer = setTimeout(retry, 1000);
+      return;
+    }
+    attempt++;
+    connect(token, g).catch(() => {
+      if (g === generation) recover("连接中断");
+    });
+  }
+  retryTimer = setTimeout(retry, delay);
+}
+window.networkChanged = () => {
+  discardStandby();
+  clearTimeout(networkTimer);
+  if (!connectedOnce) return;
+  const g = generation;
+  networkTimer = setTimeout(() => {
+    if (g === generation && pc) recover("网络已切换");
+  }, 650);
+};
+window.addEventListener("offline", window.networkChanged);
+
 function end(message) {
+  connectedOnce = false;
+  retries = 0;
+  cleanup();
+  home(message);
+}
+function cleanup() {
+  clearTimeout(networkTimer);
+  clearTimeout(retryTimer);
+  clearTimeout(graceTimer);
+  clearInterval(statsTimer);
+  pendingPoint = null;
   stopPointer();
   generation++;
   busy = false;
@@ -98,7 +201,6 @@ function end(message) {
   pc = broker = null;
   video.srcObject = null;
   $("extras").hidden = $("editor").hidden = true;
-  home(message);
 }
 $("leave").onclick = () => end("连接已断开");
 $("forget").onclick = () => {
@@ -124,6 +226,8 @@ $("macForm").onsubmit = (e) => {
 $("start").onclick = async () => {
   if (busy) return end("已取消");
   busy = true;
+  flow = crypto.randomUUID();
+  attempt = 0;
   const g = ++generation;
   home(token ? "正在连接" : "将镜头对准二维码");
   try {
@@ -177,9 +281,16 @@ $("start").onclick = async () => {
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (b) => btoa(String.fromCharCode(...b));
 async function connect(t, g) {
-  home("正在联系协调服务…");
+  home(
+    connectedOnce ? "正在自动重连 · " + retries + "/6" : "正在联系协调服务…",
+  );
   let failure = "无法联系协调服务，请检查网络是否允许 WSS 8084 端口。";
-  timeout = setTimeout(() => end(failure), 35000);
+  timeout = setTimeout(
+    () => {
+      if (g === generation) recover(failure);
+    },
+    connectedOnce ? 16000 : 35000,
+  );
   const key = await crypto.subtle.importKey(
     "raw",
     bytes(t.key),
@@ -204,8 +315,12 @@ async function connect(t, g) {
     );
   }
   const channel = (dc = p.createDataChannel("input"));
+  channel.bufferedAmountLowThreshold = 0;
+  channel.onbufferedamountlow = () => {
+    if (g === generation && pendingPoint) send(pendingPoint);
+  };
   channel.onclose = () => {
-    if (g === generation) end($("desk").hidden ? failure : "电脑已断开");
+    if (g === generation) recover($("desk").hidden ? failure : "电脑已断开");
   };
   channel.onopen = () => {
     if (g !== generation) return;
@@ -215,8 +330,16 @@ async function connect(t, g) {
   let replacement;
   function ready() {
     clearTimeout(timeout);
-    broker?.end(true);
+    connectedOnce = true;
+    // Only a stable connection clears the retry budget.
+    setTimeout(() => {
+      if (g === generation && channel.readyState === "open") retries = 0;
+    }, 12000);
+    const old = broker;
     broker = null;
+    old?.end(true);
+    chooseQuality(mode);
+    watchVideo(p, g);
     window.LocalNetwork?.landscape(true);
     $("home").hidden = true;
     $("desk").hidden = false;
@@ -227,6 +350,7 @@ async function connect(t, g) {
   channel.onmessage = (e) => {
     if (g !== generation) return;
     const [op, v, y, seq, width, height] = JSON.parse(e.data);
+    if (op === "stop") return end("电脑已主动断开");
     if (op === "position") syncPointer(v, y, seq, width, height);
     if (op === "token" && !token) {
       replacement = v;
@@ -248,8 +372,15 @@ async function connect(t, g) {
     }
   };
   p.onconnectionstatechange = () => {
-    if (g === generation && p.connectionState === "failed")
-      end($("desk").hidden ? failure : "连接中断，请重新连接。");
+    if (g !== generation) return;
+    clearTimeout(graceTimer);
+    if (p.connectionState === "disconnected")
+      graceTimer = setTimeout(() => {
+        if (g === generation && p.connectionState === "disconnected")
+          recover("连接中断");
+      }, 2500);
+    if (p.connectionState === "failed")
+      recover($("desk").hidden ? failure : "连接中断，请重新连接。");
   };
   const topic = "palmbridge/" + t.room + "/",
     nonce = crypto.randomUUID();
@@ -258,7 +389,8 @@ async function connect(t, g) {
     standby || mqtt.connect(SIGNAL, { reconnectPeriod: 0 }));
   standby = null;
   client.on("error", () => {
-    if (g === generation && broker) end("协调服务不可用，请换网重试。");
+    if (g === generation && broker === client)
+      recover("协调服务不可用，请换网重试。");
   });
   // Start gathering while the broker handshakes. Keep late public candidates.
   let published = false,
@@ -267,7 +399,13 @@ async function connect(t, g) {
   let answered = false;
   async function publish(fields) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const body = JSON.stringify({ ...fields, nonce, time: Date.now() / 1000 });
+    const body = JSON.stringify({
+      ...fields,
+      nonce,
+      flow,
+      attempt,
+      time: Date.now() / 1000,
+    });
     const data = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv },
       key,
@@ -285,7 +423,7 @@ async function connect(t, g) {
       .then(() => publish(fields))
       .catch(() => {
         if (g === generation && broker === client)
-          end("网络地址发送失败，请重试。");
+          recover("网络地址发送失败，请重试。");
       });
   }
   p.onicecandidate = ({ candidate: c }) => {
@@ -370,5 +508,19 @@ async function connect(t, g) {
   });
 }
 function send(event) {
-  if (dc?.readyState === "open") dc.send(JSON.stringify(event));
+  if (dc?.readyState === "open") {
+    try {
+      // Coalesce absolute moves under backpressure. Keep clicks after the final move.
+      if (event[0] === "point" && dc.bufferedAmount > 256) {
+        pendingPoint = event;
+        return;
+      }
+      if (pendingPoint && event[0] !== "point")
+        dc.send(JSON.stringify(pendingPoint));
+      pendingPoint = null;
+      dc.send(JSON.stringify(event));
+    } catch {
+      /* closing */
+    }
+  }
 }

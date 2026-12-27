@@ -384,3 +384,26 @@ input {
   will-change: transform;
   pointer-events: none;
 }
+
+#extras {
+  overflow-y: auto;
+}
+#quality {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: #102f30;
+  border-radius: 10px;
+  padding: 3px;
+  margin-bottom: 6px;
+}
+#quality button {
+  min-height: 40px;
+  background: transparent;
+  color: #ecfaf7;
+}
+#quality button[aria-pressed="true"] {
+  background: #baf3df;
+  color: #08312c;
+  font-weight: 700;
+}

@@ -168,7 +168,7 @@ async def main():
 
     def disconnect():
         if session and session.pc:
-            asyncio.create_task(session.drop(session.pc))
+            asyncio.create_task(session.disconnect())
 
     label("关闭窗口后留在托盘，右键托盘图标可退出", 9)
     tray = Tray(root, status, stay, toggle, disconnect, lambda: quit_now.set(True))

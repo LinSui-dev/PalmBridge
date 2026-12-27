@@ -11,13 +11,18 @@ import qrcode
 from aiortc import VideoStreamTrack
 from playwright.async_api import async_playwright
 from session import Session, fresh
-from stream import install_encoder
+from stream import Quality, install_encoder
 
 
 class TestDesktop(VideoStreamTrack):
+    def __init__(self):
+        super().__init__()
+        self.quality = Quality()
+
     async def recv(self):
         pts, base = await self.next_timestamp()
-        frame = av.VideoFrame(1920, 1080, "nv12")
+        w, h = (1280, 720) if self.quality.mode == "720p" else (1920, 1080)
+        frame = av.VideoFrame(w, h, "nv12")
         for plane, value in zip(frame.planes, (48, 128)):
             plane.update(bytes([value]) * plane.buffer_size)
         frame.pts, frame.time_base = pts, base
@@ -42,6 +47,12 @@ async def run():
             page = await browser.new_page(
                 viewport={"width": 800, "height": 360}, has_touch=True
             )
+
+            async def wait_for(expression, timeout):
+                async with asyncio.timeout(timeout / 1000):
+                    while not await page.evaluate(expression):
+                        await asyncio.sleep(0.1)
+
             page.on("pageerror", lambda e: print("JS", e))
             page.on(
                 "console", lambda m: print(m.text[:150]) if m.type == "error" else None
@@ -101,6 +112,9 @@ async def run():
                 "!marker.hidden && surface.clientHeight===innerHeight"
             )
             await page.click("#more")
+            for mode, height in (("720p", 720), ("1080p", 1080), ("auto", 1080)):
+                await page.click(f'[data-mode="{mode}"]')
+                await wait_for(f"screenVideo.videoHeight==={height}", timeout=8000)
             await page.click("#switchSide")
             assert await page.evaluate("surface.getBoundingClientRect().left>0")
             await page.click("#fold")
@@ -133,6 +147,26 @@ async def run():
                 "new Promise(r=>screenVideo.requestVideoFrameCallback(()=>r(true)))"
             )
             print("reconnect decoded s", asyncio.get_running_loop().time() - started)
+            await page.evaluate("window.networkChanged()")
+            await wait_for(
+                "attempt > 0 && !desk.hidden && screenVideo.videoWidth > 0",
+                timeout=45000,
+            )
+            print("network change recovered")
+            await s.disconnect()
+            await wait_for("!busy && !connectedOnce", timeout=5000)
+            await page.evaluate("""() => {
+                Object.defineProperty(navigator, 'onLine', {configurable:true, value:false});
+                connectedOnce = true;
+                recover("offline");
+            }""")
+            await asyncio.sleep(1)
+            assert await page.evaluate("busy && !pc && retries === 1")
+            await page.click("#start")
+            await page.evaluate("delete navigator.onLine")
+            await asyncio.sleep(1.2)
+            assert await page.evaluate("!busy && !pc && !connectedOnce")
+            print("offline retry cancelled")
             await browser.close()
     finally:
         await s.close()
