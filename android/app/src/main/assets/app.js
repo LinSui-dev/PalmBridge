@@ -10,18 +10,38 @@ let pc,
   busy = false;
 let token = JSON.parse(localStorage.device || "null");
 function home(message) {
+  window.LocalNetwork?.landscape(false);
+  $("scanner").hidden = true;
   $("desk").hidden = true;
   $("home").hidden = false;
   $("headline").textContent = token ? "我的电脑" : "连接你的电脑";
   $("start").textContent = busy ? "取消" : token ? "连接电脑" : "扫码绑定";
   $("status").textContent =
     message ||
-    (token ? "请保持电脑端运行。" : "打开电脑端，用手机扫描配对码。");
+    (token ? "请保持电脑端运行。" : "扫描电脑端显示的配对码");
   $("wake").hidden = $("forget").hidden = !token || busy;
   $("macForm").hidden = true;
 }
 home();
+$("cancelScan").onclick = () => end("已取消扫码");
+window.handleBack = () => {
+  if (!$("scanner").hidden || (busy && $("desk").hidden)) {
+    end("已取消");
+    return true;
+  }
+  if (!$("desk").hidden) {
+    end("连接已断开");
+    return true;
+  }
+  return false;
+};
+window.pauseClient = () => {
+  release();
+  if (camera.srcObject) end("扫码已暂停");
+};
 function stopCamera() {
+  $("scanner").hidden = true;
+  $("torch").hidden = true;
   camera.srcObject?.getTracks().forEach((t) => t.stop());
   camera.srcObject = null;
   camera.hidden = true;
@@ -69,10 +89,28 @@ $("start").onclick = async () => {
   home(token ? "正在连接" : "将镜头对准二维码");
   try {
     if (token) return await connect(token, g);
+    $("home").hidden = true;
+    $("scanner").hidden = false;
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "environment" },
     });
     if (g !== generation) return stream.getTracks().forEach((t) => t.stop());
+    const track = stream.getVideoTracks()[0];
+    if (track.getCapabilities?.().torch) {
+      const light = $("torch");
+      let on = false;
+      light.hidden = false;
+      light.textContent = "打开手电筒";
+      light.onclick = async () => {
+        try {
+          await track.applyConstraints({ advanced: [{ torch: !on }] });
+          on = !on;
+          light.textContent = on ? "关闭手电筒" : "打开手电筒";
+        } catch {
+          light.hidden = true;
+        }
+      };
+    }
     camera.hidden = false;
     camera.srcObject = stream;
     await camera.play();
@@ -131,6 +169,7 @@ async function connect(t, g) {
     clearTimeout(timeout);
     broker?.end(true);
     broker = null;
+    window.LocalNetwork?.landscape(true);
     $("home").hidden = true;
     $("desk").hidden = false;
     fit();

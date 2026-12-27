@@ -67,7 +67,19 @@ public class Main extends Activity {
         camera = null;
     }
 
-    public static class Wake {
+    @Override public void onBackPressed() {
+        view.evaluateJavascript("window.handleBack?.() || false", result -> {
+            if (!"true".equals(result)) moveTaskToBack(true);
+        });
+    }
+
+    public class Wake {
+        @JavascriptInterface public void landscape(boolean active) {
+            runOnUiThread(() -> setRequestedOrientation(active
+                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        }
+
         @JavascriptInterface public boolean send(String address) {
             String mac = address.replace(":","").replace("-","");
             if (!mac.matches("[a-fA-F0-9]{12}")) return false;
@@ -85,7 +97,7 @@ public class Main extends Activity {
     }
 
     protected void onPause() {
-        view.evaluateJavascript("window.release?.()",null);
+        view.evaluateJavascript("window.pauseClient?.()",null);
         super.onPause();
     }
     protected void onDestroy() {

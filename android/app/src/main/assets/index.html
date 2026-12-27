@@ -14,40 +14,54 @@
   </head>
   <body>
     <main id="home">
+      <header><span class="mark">◩</span> PalmBridge</header>
       <section>
-        <strong>PalmBridge</strong>
+        <aside>
+          <svg
+            viewBox="0 0 300 230"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="5"
+          >
+            <rect x="28" y="25" width="240" height="151" rx="14" />
+            <path d="M28 145H268M150 176V206M110 206H190" />
+            <rect
+              x="162"
+              y="112"
+              width="128"
+              height="86"
+              rx="14"
+              fill="#113938"
+              stroke="#7fe2bf"
+            />
+            <path d="M270 140v30M95 65l36 25-17 2-6 18z" stroke="#7fe2bf" />
+          </svg>
+        </aside>
         <h1 id="headline">连接你的电脑</h1>
-        <p id="status" role="status">打开电脑端，用手机扫描配对码。</p>
+        <p id="status" role="status"></p>
         <button class="primary" id="start">扫码绑定</button>
-        <button id="wake" hidden>局域网唤醒</button
-        ><button id="forget" hidden>忘记设备</button>
+        <div class="secondary">
+          <button id="wake" hidden>局域网唤醒</button
+          ><button id="forget" hidden>忘记设备</button>
+        </div>
         <form hidden id="macForm">
           <input id="mac" placeholder="网卡 MAC 地址" /><button>发送</button>
         </form>
       </section>
-      <aside>
-        <svg
-          viewBox="0 0 300 230"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="5"
-        >
-          <rect x="28" y="25" width="240" height="151" rx="14" />
-          <path d="M28 145H268M150 176V206M110 206H190" />
-          <rect
-            x="162"
-            y="112"
-            width="128"
-            height="86"
-            rx="14"
-            fill="#113938"
-            stroke="#7fe2bf"
-          />
-          <path d="M270 140v30M95 65l36 25-17 2-6 18z" stroke="#7fe2bf" />
-        </svg>
-        <video id="camera" hidden muted playsinline></video>
-      </aside>
+      <footer>仅连接你信任的电脑</footer>
     </main>
+    <section id="scanner" hidden aria-label="扫描配对码">
+      <video id="camera" hidden muted playsinline></video>
+      <div id="finder"><i></i></div>
+      <header>
+        <button id="cancelScan" aria-label="返回">‹</button> 扫描二维码
+      </header>
+      <div id="hint">
+        将电脑端的配对码放入框内<br /><button id="torch" hidden>
+          打开手电筒
+        </button>
+      </div>
+    </section>
     <div id="desk" hidden>
       <div id="surface"><video id="screenVideo" playsinline muted></video></div>
       <form id="editor" hidden>

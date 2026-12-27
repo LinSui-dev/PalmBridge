@@ -17,6 +17,7 @@ from aiortc import VideoStreamTrack
 from av import VideoFrame
 from PIL import Image, ImageTk
 from session import Session, fresh
+from tray import Tray
 
 user = ctypes.windll.user32
 user.SetProcessDPIAware()
@@ -161,7 +162,17 @@ async def main():
         font=("Microsoft YaHei UI", 11),
     ).pack()
     quit_now = tk.BooleanVar()
-    root.protocol("WM_DELETE_WINDOW", lambda: quit_now.set(True))
+
+    def toggle():
+        stay.set(not stay.get())
+        update_power()
+
+    def disconnect():
+        if session and session.pc:
+            asyncio.create_task(session.drop(session.pc))
+
+    label("关闭窗口后留在托盘，右键托盘图标可退出", 9)
+    tray = Tray(root, status, stay, toggle, disconnect, lambda: quit_now.set(True))
     expires = 0
     session = None
     while not quit_now.get():
@@ -205,6 +216,7 @@ async def main():
         root.update()
         await asyncio.sleep(0.012)
     await session.close()
+    tray.close()
     power(0x80000000)
     root.destroy()
 
