@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '9.1.1' }
 android {
  namespace 'dev.palmbridge'
  compileSdk 35
- defaultConfig { minSdk 26; targetSdk 35; versionCode 5; versionName '1.1.0-dev' }
+ defaultConfig { minSdk 26; targetSdk 35; versionCode 6; versionName '1.1.0-dev' }
 }
 tasks.register('vendor', Copy) {
  into 'src/main/assets/vendor'

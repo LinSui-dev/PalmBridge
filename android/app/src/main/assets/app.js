@@ -34,7 +34,48 @@ function prepareSignal() {
 document.addEventListener("visibilitychange", () =>
   document.hidden ? discardStandby() : prepareSignal(),
 );
+const recovery = $("recovery"),
+  still = $("still");
+function freezeView() {
+  if (recovery.open) return;
+  const rect = surface.getBoundingClientRect(),
+    source = video.getBoundingClientRect();
+  still.width = rect.width * devicePixelRatio;
+  still.height = rect.height * devicePixelRatio;
+  const ctx = still.getContext("2d");
+  if (ctx && video.readyState >= 2) {
+    ctx.scale(devicePixelRatio, devicePixelRatio);
+    try {
+      ctx.drawImage(
+        video,
+        source.left - rect.left,
+        source.top - rect.top,
+        source.width,
+        source.height,
+      );
+    } catch {
+      /* No decoded frame left on this track. */
+    }
+  }
+  still.hidden = false;
+  recovery.showModal();
+}
+function thawView() {
+  if (!recovery.open) return;
+  recovery.close();
+  still.hidden = true;
+  still.width = still.height = 0;
+}
+$("cancelRetry").onclick = () => end("已取消重连");
+recovery.oncancel = (e) => {
+  e.preventDefault();
+  end("已取消重连");
+};
 function home(message) {
+  if (recovery.open) {
+    $("retryStatus").textContent = message;
+    return;
+  }
   if (!token) discardStandby();
   else if (!busy) prepareSignal();
   window.LocalNetwork?.landscape(false);
@@ -55,6 +96,10 @@ $("settings").onclick = () => $("device").showModal();
 $("done").onclick = () => $("device").close();
 $("cancelScan").onclick = () => end("已取消扫码");
 window.handleBack = () => {
+  if (recovery.open) {
+    end("已取消重连");
+    return true;
+  }
   if ($("device").open) {
     $("device").close();
     return true;
@@ -145,6 +190,7 @@ function watchVideo(p, g) {
 function recover(reason) {
   if (!connectedOnce || !token) return end(reason);
   if (retries >= 6) return end("自动重连未成功，请检查电脑和网络后重试。");
+  freezeView();
   cleanup();
   busy = true;
   const g = generation;
@@ -154,7 +200,7 @@ function recover(reason) {
   function retry() {
     if (g !== generation) return;
     if (document.hidden || navigator.onLine === false) {
-      $("status").textContent = "等待网络恢复或返回应用…";
+      home("等待网络恢复…");
       retryTimer = setTimeout(retry, 1000);
       return;
     }
@@ -180,6 +226,7 @@ function end(message) {
   connectedOnce = false;
   retries = 0;
   cleanup();
+  thawView();
   home(message);
 }
 function cleanup() {
@@ -328,6 +375,14 @@ async function connect(t, g) {
     else ready();
   };
   let replacement;
+  let controlReady = false,
+    pictureReady = false;
+  function resumeView() {
+    if (!controlReady || !pictureReady || g !== generation) return;
+    thawView();
+    layout();
+    startPointer();
+  }
   function ready() {
     clearTimeout(timeout);
     connectedOnce = true;
@@ -340,11 +395,17 @@ async function connect(t, g) {
     old?.end(true);
     chooseQuality(mode);
     watchVideo(p, g);
+    send(["ready"]);
+    if (recovery.open) {
+      controlReady = true;
+      home("正在恢复画面…");
+      resumeView();
+      return;
+    }
     window.LocalNetwork?.landscape(true);
     $("home").hidden = true;
     $("desk").hidden = false;
     fit();
-    send(["ready"]);
     startPointer();
   }
   channel.onmessage = (e) => {
@@ -368,7 +429,17 @@ async function connect(t, g) {
       if ("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0;
       if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0;
       video.srcObject = new MediaStream([e.track]);
-      video.play();
+      if (recovery.open) {
+        const firstFrame = () => {
+          if (g !== generation) return;
+          pictureReady = true;
+          resumeView();
+        };
+        if (video.requestVideoFrameCallback)
+          video.requestVideoFrameCallback(firstFrame);
+        else video.addEventListener("loadeddata", firstFrame, { once: true });
+      }
+      video.play().catch(() => {});
     }
   };
   p.onconnectionstatechange = () => {

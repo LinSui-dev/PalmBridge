@@ -69,7 +69,11 @@
       </div>
     </section>
     <div id="desk" hidden>
-      <div id="surface"><video id="screenVideo" playsinline muted></video></div>
+      <div id="surface"><video id="screenVideo" playsinline muted></video><canvas id="still" hidden></canvas></div>
+      <dialog id="recovery" aria-labelledby="retryStatus">
+        <span id="retryStatus" role="status"></span>
+        <button id="cancelRetry">取消重连</button>
+      </dialog>
       <form id="editor" hidden>
         <input
           id="entry"

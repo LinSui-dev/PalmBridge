@@ -147,9 +147,13 @@ async def run():
                 "new Promise(r=>screenVideo.requestVideoFrameCallback(()=>r(true)))"
             )
             print("reconnect decoded s", asyncio.get_running_loop().time() - started)
-            await page.evaluate("window.networkChanged()")
+            await page.evaluate("zoom=2;layout();window.networkChanged()")
+            await page.locator("#recovery").wait_for(state="visible", timeout=5000)
+            assert await page.evaluate(
+                "window.isLandscape && !desk.hidden && !still.hidden && still.width>0 && zoom===2"
+            )
             await wait_for(
-                "attempt > 0 && !desk.hidden && screenVideo.videoWidth > 0",
+                "attempt > 0 && !recovery.open && !desk.hidden && screenVideo.videoWidth > 0 && zoom===2",
                 timeout=45000,
             )
             print("network change recovered")
@@ -157,12 +161,12 @@ async def run():
             await wait_for("!busy && !connectedOnce", timeout=5000)
             await page.evaluate("""() => {
                 Object.defineProperty(navigator, 'onLine', {configurable:true, value:false});
-                connectedOnce = true;
+                $("desk").hidden=false; $("home").hidden=true; connectedOnce = true;
                 recover("offline");
             }""")
             await asyncio.sleep(1)
             assert await page.evaluate("busy && !pc && retries === 1")
-            await page.click("#start")
+            await page.click("#cancelRetry")
             await page.evaluate("delete navigator.onLine")
             await asyncio.sleep(1.2)
             assert await page.evaluate("!busy && !pc && !connectedOnce")

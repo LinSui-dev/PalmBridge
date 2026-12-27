@@ -407,3 +407,47 @@ input {
   color: #08312c;
   font-weight: 700;
 }
+
+#still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #060d0f;
+}
+#recovery {
+  background: #102f30;
+  color: #f3f8f4;
+  border: 1px solid #406261;
+  padding: 14px 18px;
+  border-radius: 18px;
+  text-align: center;
+}
+#recovery::backdrop {
+  background: #03181860;
+}
+#retryStatus {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+}
+#retryStatus::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 3px solid #476765;
+  border-top-color: #8be7c7;
+  animation: spin 0.85s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+#cancelRetry {
+  background: transparent;
+  color: #a7f1d7;
+  min-height: 44px;
+}
