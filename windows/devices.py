@@ -127,7 +127,14 @@ class Devices:
         ).encode()
 
         def send():
-            req = Request(url + "/" + op, body, {"Content-Type": "application/json"})
+            req = Request(
+                url + "/" + op,
+                body,
+                {
+                    "Content-Type": "application/json",
+                    "User-Agent": "PalmBridge/1.3 (Windows)",
+                },
+            )
             try:
                 with build_opener(NoRedirect).open(req, timeout=7) as response:
                     return json.loads(response.read(32768))
