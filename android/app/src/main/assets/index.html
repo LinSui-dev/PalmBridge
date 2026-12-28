@@ -53,36 +53,17 @@
         <div id="computerList"></div>
         <button id="settings" hidden>设备设置</button>
         <dialog id="setup">
-          <h2>手机身份</h2>
+          <h2>目录设置</h2>
           <label
-            >手机 ID<input
-              id="phoneName"
-              maxlength="128"
-              placeholder="首次设置后不可修改"
-          /></label>
-          <label
-            >目录地址<input
+            >自定义目录地址（可选）<input
               id="endpoint"
               type="url"
-              placeholder="https://…workers.dev"
+              placeholder="留空使用内置目录"
           /></label>
-          <p id="directoryHint">
-            留空仅使用扫码。登记到与电脑相同的目录，才能通过 ID 连接和恢复身份。
-          </p>
-          <label id="oldCode"
-            >已有恢复码？<input
-              id="restoreCode"
-              autocomplete="off"
-              placeholder="新设备请留空"
-          /></label>
+          <p>仅用于按电脑 ID 连接和查询状态。扫码与已配对连接无需填写。</p>
           <p id="setupError" role="alert"></p>
-          <button id="register">保存手机身份</button
-          ><button id="assistSetup">电脑协助扫码</button><button id="dismissSetup">关闭</button>
-        </dialog>
-        <dialog id="newCode">
-          <h2>请保存新恢复码</h2>
-          <p>仅显示一次，请安全保管。恢复身份后需要重新授权电脑。</p>
-          <code id="codeText"></code><button id="savedCode">已保存</button>
+          <button id="saveDirectory">保存</button
+          ><button id="dismissSetup">关闭</button>
         </dialog>
         <dialog id="passwordBox">
           <h2 id="passwordTitle">输入访问密码</h2>

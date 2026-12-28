@@ -74,8 +74,7 @@ async def run():
                 "window.Vault={read:()=>'{}',write:()=>true};window.LocalNetwork={landscape:flag=>window.isLandscape=flag}"
             )
             await page.goto("https://palm.invalid/index.html")
-            await page.fill("#phoneName", "测试手机")
-            await page.click("#register")
+            assert not await page.locator("dialog[open]").count()
             await asyncio.sleep(2)
             buf = io.BytesIO()
             qrcode.make(json.dumps(t)).save(buf, format="PNG")

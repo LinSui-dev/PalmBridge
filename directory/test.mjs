@@ -17,6 +17,21 @@ const phone = { uid: (await register("phone", "手机", 4)).uid, secret: key(4) 
 assert.equal((await call("rename", { ...pc, name: "B" })).status, 409);
 assert.equal((await call("rename", { ...phone, name: "Z" })).status, 403);
 await call("beat", pc);
+const countPhones = () =>
+  db.prepare("SELECT count(*) AS n FROM devices WHERE kind='phone'").get().n;
+const before = countPhones();
+const local = { local: true, secret: key(500) };
+assert.equal(
+  (await call("status", { ...local, ids: [pc.uid] })).devices[0].online,
+  true,
+);
+const guest = await call("ticket", { ...local, name: "é" });
+const redeem = { ...pc, ticket: guest.room.split("/").pop() };
+const used = await call("redeem", redeem);
+assert.match(used.phone.uid, /^local-/);
+assert.equal(used.key, guest.key);
+assert.equal((await call("redeem", redeem)).status, 403);
+assert.equal(countPhones(), before);
 const t = await call("ticket", { ...phone, name: "é" });
 assert.equal(
   (await call("redeem", { ...pc, ticket: t.room.split("/").pop() })).key,

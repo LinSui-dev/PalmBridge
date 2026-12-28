@@ -111,12 +111,9 @@ async function sendAssisted(pc, envelope) {
 }
 
 let assistFirstUntil = 0;
-async function viaComputer(url, op, body, qr) {
-  const candidates = qr
-    ? [qr]
-    : [...book.list].sort((a, b) => b.last - a.last).slice(0, 3);
-  if (!candidates.length)
-    throw Error("目录不可达。请用电脑协助扫码或从首页扫码绑定。");
+async function viaComputer(url, op, body) {
+  const candidates = [...book.list].sort((a, b) => b.last - a.last).slice(0, 3);
+  if (!candidates.length) throw Error("目录不可达。请从首页扫码绑定。");
   const env = await assistPacket(url, op, body);
   // Retry a lone helper once with the same identity if the reply was lost.
   if (candidates.length === 1) candidates.push(candidates[0]);

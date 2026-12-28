@@ -65,6 +65,7 @@ public class Main extends Activity {
                     String file = url.substring(HOME.length());
                     try {
                         String mime = file.endsWith(".js") ? "application/javascript" :
+                            file.endsWith(".json") ? "application/json" :
                             file.endsWith(".css") ? "text/css" : "text/html";
                         return new WebResourceResponse(mime, "utf-8", getAssets().open(file));
                     } catch (IOException ignored) {}

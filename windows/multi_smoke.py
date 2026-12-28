@@ -109,13 +109,11 @@ async def run():
                         "window.Vault={read:()=>'{}',write:()=>true}"
                     )
                     await page.goto("https://palm.invalid/index.html")
-                    await page.fill("#phoneName", name)
-                    await page.fill("#endpoint", URL)
-                    await page.click("#register")
-                    await page.click("#savedCode", timeout=5000)
+                    assert not await page.locator("dialog[open]").count()
+                    assert not await page.locator("#register").count()
                 await login(phones[0], "A")
                 await login(phones[1], "A", True)
-                assert hubs[0].owner["name"] == "甲"
+                assert hubs[0].owner["uid"].startswith("local-")
                 await leave(phones[0], hubs[0])
                 for i, j in [(1, 0), (0, 1), (1, 1)]:
                     await login(phones[i], "AB"[j])
@@ -128,11 +126,6 @@ async def run():
                 await page.route(URL + "/**", lambda route: route.abort())
                 result = await page.evaluate("directory('status',{ids:book.list.map(p=>p.uid)})")
                 assert len(result["devices"]) == 2
-                uid = await page.evaluate("""async qr=>{
-                    const me={url:qr.url,secret:randomHex(32),uid:randomHex(16)};
-                    return (await directory('register',{kind:'phone',name:'丙',recovery:randomHex(32)},me,qr)).uid
-                }""", hubs[0].devices.qr_data())
-                assert uid
                 await login(page, "A")
                 await leave(page, hubs[0])
                 print("Offline directory fallback passed")

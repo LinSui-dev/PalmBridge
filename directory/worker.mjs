@@ -95,7 +95,8 @@ const worker = {
       const now = Math.floor(Date.now() / 1000),
         day = Math.floor(now / 86400);
       const name = normalize(b.name);
-      if (["register", "recover", "ticket"].includes(op)) {
+      const local = b.local === true && ["ticket", "status"].includes(op);
+      if (local || ["register", "recover", "ticket"].includes(op)) {
         const key = await hash(
           op + "|" + (req.headers.get("cf-connecting-ip") || "local"),
         );
@@ -105,7 +106,7 @@ const worker = {
           Math.floor(now / 60),
         ).first();
         if (count > 12) return fail("请求过于频繁，请稍后重试", 429);
-        if (!name) return fail("ID 无效");
+        if (op !== "status" && !name) return fail("ID 无效");
       }
       if (!valid(b.secret)) return fail("身份无效", 403);
       const auth = await hash(b.secret);
@@ -155,11 +156,13 @@ const worker = {
         ).first();
         return retry ? reply(retry) : fail("恢复码无效或已使用", 403);
       }
-      const me = await sql(
-        "SELECT " + publicDevice + " FROM devices WHERE uid=? AND auth=?",
-        b.uid,
-        auth,
-      ).first();
+      const me = local
+        ? { kind: "phone", uid: "local-" + auth.slice(0, 32), version: -1 }
+        : await sql(
+            "SELECT " + publicDevice + " FROM devices WHERE uid=? AND auth=?",
+            b.uid,
+            auth,
+          ).first();
       if (!me) return fail("设备身份已失效", 403);
       if (me.kind === "phone") {
         if (op === "status" && Array.isArray(b.ids) && b.ids.length <= 100) {
@@ -237,6 +240,11 @@ const worker = {
           now,
         ).first();
         if (!r) return fail("会合已过期", 403);
+        if (r.version === -1 && /^local-[a-f0-9]{32}$/.test(r.phone))
+          return reply({
+            phone: { uid: r.phone, name: "Android · " + r.phone.slice(-6) },
+            key: r.secret,
+          });
         const phone = await sql(
           "SELECT uid,name,version FROM devices WHERE uid=? AND version=?",
           r.phone,

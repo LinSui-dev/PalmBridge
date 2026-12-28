@@ -9,7 +9,7 @@ let editing,
 const states = new Map();
 function persist() {
   revision++;
-  return !!vault?.write(JSON.stringify(book));
+  return stored != null && !!vault?.write(JSON.stringify(book));
 }
 function randomHex(bytes) {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (n) =>
@@ -22,18 +22,32 @@ function normalizeID(s) {
     throw Error("ID 需为 1–64 个可见字符");
   return n;
 }
-async function directory(op, fields, me = book.me, qr = null) {
-  if (!me?.url) throw Error("请先在手机身份中配置目录地址");
-  const data = { uid: me.uid, secret: me.secret, ...fields };
-  const help = () => viaComputer(me.url, op, data, qr);
-  const direct = async () => {
+// Local-only identity. Never reuse a legacy registration secret for lookup.
+const uid = book.me?.uid || randomHex(16);
+book.me = {
+  uid,
+  name: book.me?.name || "Android · " + uid.slice(-6),
+  url: book.me?.url || "",
+  lookup: book.me?.lookup || randomHex(32),
+};
+if (stored != null) persist();
+const defaults = fetch("vendor/directory-pin.json")
+  .then((r) => r.json())
+  .then((pin) => pin.url)
+  .catch(() => "");
+async function directory(op, fields) {
+  const url = book.me.url || (await defaults);
+  if (!url) throw Error("未配置目录，请扫码或在本机设置中填写目录地址");
+  const data = { local: true, secret: book.me.lookup, ...fields };
+  const help = () => viaComputer(url, op, data);
+  const direct = async (retry = true) => {
     const controller = new AbortController(),
       timer = setTimeout(
         () => controller.abort(),
         book.list.length ? 3500 : 9000,
       );
     try {
-      const res = await fetch(me.url + "/" + op, {
+      const res = await fetch(url + "/" + op, {
         method: "POST",
         redirect: "error",
         credentials: "omit",
@@ -42,7 +56,11 @@ async function directory(op, fields, me = book.me, qr = null) {
         body: JSON.stringify(data),
       });
       const result = await res.json();
-      if (res.status >= 500) throw Error();
+      if (res.status >= 500) {
+        if (retry !== true) throw Error();
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        return direct(false);
+      }
       assistFirstUntil = 0;
       return { status: res.status, body: result };
     } finally {
@@ -51,32 +69,15 @@ async function directory(op, fields, me = book.me, qr = null) {
   };
   let response;
   try {
-    if (qr) response = await help();
-    else if (assistFirstUntil > Date.now() && book.list.length)
-      response = await help().catch(direct);
+    if (assistFirstUntil > Date.now() && book.list.length)
+      response = await help().catch(() => direct());
     else response = await direct().catch(help);
   } catch {
-    throw Error(
-      qr
-        ? "电脑协助失败，请确认电脑已登记且二维码有效。"
-        : "目录暂不可达。可用新版电脑协助扫码，或直接连接已保存的电脑。",
-    );
+    throw Error("目录暂不可达，请扫码或选择已保存的电脑。");
   }
   if (response.status !== 200)
     throw Error(response.body.error || "目录暂不可用");
   return response.body;
-}
-function setup() {
-  const me = book.me;
-  $("phoneName").value = me?.name || "";
-  $("phoneName").disabled = !!me;
-  $("endpoint").value = me?.url || "";
-  $("endpoint").disabled = !!me?.url;
-  $("register").hidden = $("assistSetup").hidden = !!me?.url;
-  $("oldCode").hidden = !!me;
-  $("setupError").textContent =
-    stored == null ? "无法打开安全存储，请检查设备。" : "";
-  $("setup").showModal();
 }
 function rememberPC(t) {
   if (!t.uid || !t.name) return false;
@@ -91,99 +92,37 @@ function rememberPC(t) {
   return false;
 }
 function initDevices() {
-  if (localStorage.device && !book.me) {
-    $("directoryHint").textContent =
-      "升级后需重新绑定电脑。只填写自己部署的目录地址，留空则仅支持扫码。";
-    $("status").textContent = "多设备版本需要重新绑定电脑";
-  }
-  $("identity").onclick = setup;
+  $("identity").onclick = () => {
+    $("endpoint").value = book.me.url;
+    $("setupError").textContent = "";
+    $("setup").showModal();
+  };
   $("dismissSetup").onclick = () => $("setup").close();
-  $("register").onclick = () => enroll(null);
-  $("assistSetup").onclick = () => {
-    try {
-      normalizeID($("phoneName").value);
-    } catch (e) {
-      $("setupError").textContent = e.message;
+  $("saveDirectory").onclick = () => {
+    const url = $("endpoint").value.trim().replace(/\/+$/, "");
+    if (url && !/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url)) {
+      $("setupError").textContent = "请填写 HTTPS 目录地址";
       return;
     }
-    $("setup").close();
-    begin(null, null, null, async (qr) => {
-      $("setup").showModal();
-      await enroll(qr);
-    });
-  };
-  async function enroll(qr) {
-    if (stored == null) return;
-    $("register").disabled =
-      $("assistSetup").disabled =
-      $("dismissSetup").disabled =
-        true;
-    $("setupError").textContent = qr ? "正在通过电脑登记…" : "正在联系目录…";
-    try {
-      if (qr) {
-        if (!qr.url) throw Error("请在电脑上先登记目录");
-        const entered = $("endpoint").value.trim().replace(/\/+$/, "");
-        if (entered && entered !== qr.url)
-          throw Error("二维码和填写的目录不一致");
-        $("endpoint").value = qr.url;
-      }
-      const name = normalizeID($("phoneName").value),
-        url = $("endpoint").value.trim().replace(/\/+$/, "");
-      if (url && !/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url))
-        throw Error("请使用 HTTPS 目录地址");
-      const code = $("restoreCode").value.trim();
-      if (code && !url) throw Error("恢复身份需要原目录地址");
-      const me = {
-        uid: book.me?.uid || randomHex(16),
-        name,
-        url,
-        secret: randomHex(32),
-      };
-      const recovery = randomHex(32);
-      if (url) {
-        const r = await directory(
-          code ? "recover" : "register",
-          { kind: "phone", name, recovery, code },
-          me,
-          qr,
-        );
-        me.uid = r.uid;
-      }
-      const old = book.me;
-      book.me = me;
-      if (!persist()) {
-        book.me = old;
-        throw Error("安全存储不可用");
-      }
-      $("restoreCode").value = "";
-      $("setup").close();
-      home();
-      if (url) {
-        $("codeText").textContent = recovery;
-        $("newCode").showModal();
-      }
-    } catch (e) {
-      $("setupError").textContent = e.message;
-    } finally {
-      $("register").disabled =
-        $("assistSetup").disabled =
-        $("dismissSetup").disabled =
-          false;
+    const old = book.me.url;
+    book.me.url = url;
+    if (stored == null || !persist()) {
+      book.me.url = old;
+      $("setupError").textContent = "无法保存，请检查手机存储";
+      return;
     }
-  }
-  $("newCode").oncancel = (e) => e.preventDefault();
-  $("savedCode").onclick = () => {
-    $("codeText").textContent = "";
-    $("newCode").close();
+    states.clear();
+    $("setup").close();
+    home();
   };
   $("scan").onclick = () => {
-    if (!busy) book.me ? begin() : setup();
+    if (!busy) begin();
   };
   $("start").onclick = () => {
     if (busy) return end("已取消");
-    if (!book.me) return setup();
+
     if (!$("target").value.trim()) return begin();
-    if (!book.me.url) return setup();
+
     try {
       const id = normalizeID($("target").value);
       $("passwordTitle").textContent = "连接 " + id;
@@ -226,12 +165,11 @@ function initDevices() {
     if (!document.hidden) refreshDevices();
   });
   setInterval(() => refreshDevices(), 15000);
-  if (!book.me) setup();
 }
 function renderDevices() {
   const list = $("computerList");
   list.replaceChildren();
-  $("identity").textContent = book.me?.name || "设置手机 ID";
+
   for (const el of ["identity", "scan", "target", "remember", "refresh"])
     $(el).disabled = busy;
   if (!book.list.length)
@@ -272,11 +210,8 @@ function renderDevices() {
 }
 async function refreshDevices(manual = false) {
   if (busy || refreshing || document.hidden || $("home").hidden) return;
-  if (!book.me?.url || !book.list.length) {
-    if (manual)
-      $("status").textContent = book.me?.url
-        ? "还没有已保存的电脑"
-        : "仅扫码模式无法查询在线状态";
+  if (!book.list.length) {
+    if (manual) $("status").textContent = "还没有已保存的电脑";
     return;
   }
   const rev = revision;

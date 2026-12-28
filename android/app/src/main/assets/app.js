@@ -83,11 +83,7 @@ function home(message) {
   $("desk").hidden = true;
   $("home").hidden = false;
   $("start").textContent = busy ? "取消" : "连接电脑";
-  $("status").textContent =
-    message ||
-    (book.me?.url
-      ? "输入 ID 或选择已授权电脑"
-      : "仅扫码 · 配置目录后可使用 ID");
+  $("status").textContent = message || "输入电脑 ID、扫码或选择已授权电脑";
   $("settings").hidden = true;
   renderDevices();
   if (!busy) refreshDevices();
@@ -105,9 +101,9 @@ window.handleBack = () => {
     end("已取消重连");
     return true;
   }
-  for (const id of ["setup", "passwordBox", "newCode"]) {
+  for (const id of ["setup", "passwordBox"]) {
     if ($(id).open) {
-      if (id !== "newCode") $(id).close();
+      $(id).close();
       return true;
     }
   }
@@ -284,7 +280,7 @@ $("macForm").onsubmit = (e) => {
       : "请检查网卡地址和网络。",
   );
 };
-async function begin(saved = null, id = null, password = null, onScan = null) {
+async function begin(saved = null, id = null, password = null) {
   if (busy) return end("已取消");
   token = saved;
   busy = true;
@@ -337,10 +333,6 @@ async function begin(saved = null, id = null, password = null, onScan = null) {
         if (!/^[0-9a-f]{32}$/.test(t.room) || atob(t.key).length !== 32)
           throw Error();
         stopCamera();
-        if (onScan) {
-          end("已识别电脑");
-          return await onScan(t);
-        }
         return await connect(t, g);
       }
       await new Promise((r) => setTimeout(r, 180));
