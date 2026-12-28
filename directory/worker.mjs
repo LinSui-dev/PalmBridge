@@ -22,7 +22,65 @@ function normalize(s) {
     : null;
 }
 const publicDevice = "uid,name,kind,version,beat";
-export default {
+// Only registered PCs may submit sealed phone operations to this same directory.
+async function forward(req, env, packet) {
+  if (!env.BRIDGE_PRIVATE) return fail("目录未启用协助", 503);
+  const { subtle } = crypto;
+  const binary = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const base = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  const priv = await subtle.importKey(
+    "jwk",
+    JSON.parse(env.BRIDGE_PRIVATE),
+    { name: "RSA-OAEP", hash: "SHA-256" },
+    false,
+    ["unwrapKey"],
+  );
+  const aes = await subtle.unwrapKey(
+    "raw",
+    binary(packet.wrapped),
+    priv,
+    { name: "RSA-OAEP" },
+    { name: "AES-GCM" },
+    false,
+    ["decrypt", "encrypt"],
+  );
+  const plain = await subtle.decrypt(
+    { name: "AES-GCM", iv: binary(packet.iv) },
+    aes,
+    binary(packet.data),
+  );
+  const { op, body, time } = JSON.parse(new TextDecoder().decode(plain));
+  if (
+    !["status", "ticket", "register", "recover"].includes(op) ||
+    (op === "register" && body.kind !== "phone") ||
+    !Number.isFinite(time) ||
+    Math.abs(Date.now() - time) > 60000
+  )
+    return fail("无效的协助操作", 400);
+  const result = await worker.fetch(
+    new Request(new URL("/" + op, req.url), {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: {
+        "cf-connecting-ip": req.headers.get("cf-connecting-ip") || "local",
+      },
+    }),
+    env,
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const response = JSON.stringify({
+    status: result.status,
+    body: await result.json(),
+  });
+  const encrypted = await subtle.encrypt(
+    { name: "AES-GCM", iv },
+    aes,
+    new TextEncoder().encode(response),
+  );
+  return reply({ iv: base(iv), data: base(encrypted) });
+}
+
+const worker = {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { headers });
     if (
@@ -85,7 +143,17 @@ export default {
           name,
           await hash(b.code),
         ).first();
-        return row ? reply(row) : fail("恢复码无效或已使用", 403);
+        if (row) return reply(row);
+        // Retrying the identical operation after a lost response never rotates again.
+        const retry = await sql(
+          "SELECT " +
+            publicDevice +
+            " FROM devices WHERE name=? AND kind='phone' AND auth=? AND recovery=?",
+          name,
+          auth,
+          await hash(b.recovery),
+        ).first();
+        return retry ? reply(retry) : fail("恢复码无效或已使用", 403);
       }
       const me = await sql(
         "SELECT " + publicDevice + " FROM devices WHERE uid=? AND auth=?",
@@ -136,6 +204,7 @@ export default {
         }
         return fail("手机 ID 不可修改", 403);
       }
+      if (op === "bridge") return await forward(req, env, b.packet);
       if (op === "rename" && name) {
         const row = await sql(
           "UPDATE OR IGNORE devices SET name=? WHERE uid=? RETURNING " +
@@ -245,3 +314,5 @@ export default {
     }
   },
 };
+
+export default worker;

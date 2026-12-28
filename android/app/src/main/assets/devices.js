@@ -22,28 +22,49 @@ function normalizeID(s) {
     throw Error("ID 需为 1–64 个可见字符");
   return n;
 }
-async function directory(op, fields, me = book.me) {
+async function directory(op, fields, me = book.me, qr = null) {
   if (!me?.url) throw Error("请先在手机身份中配置目录地址");
-  const controller = new AbortController(),
-    timer = setTimeout(() => controller.abort(), 9000);
-  let res, body;
+  const data = { uid: me.uid, secret: me.secret, ...fields };
+  const help = () => viaComputer(me.url, op, data, qr);
+  const direct = async () => {
+    const controller = new AbortController(),
+      timer = setTimeout(
+        () => controller.abort(),
+        book.list.length ? 3500 : 9000,
+      );
+    try {
+      const res = await fetch(me.url + "/" + op, {
+        method: "POST",
+        redirect: "error",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify(data),
+      });
+      const result = await res.json();
+      if (res.status >= 500) throw Error();
+      assistFirstUntil = 0;
+      return { status: res.status, body: result };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let response;
   try {
-    res = await fetch(me.url + "/" + op, {
-      method: "POST",
-      redirect: "error",
-      credentials: "omit",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({ uid: me.uid, secret: me.secret, ...fields }),
-    });
-    body = await res.json();
+    if (qr) response = await help();
+    else if (assistFirstUntil > Date.now() && book.list.length)
+      response = await help().catch(direct);
+    else response = await direct().catch(help);
   } catch {
-    throw Error("无法访问目录，请检查地址和网络");
-  } finally {
-    clearTimeout(timer);
+    throw Error(
+      qr
+        ? "电脑协助失败，请确认电脑已登记且二维码有效。"
+        : "目录暂不可达。可用新版电脑协助扫码，或直接连接已保存的电脑。",
+    );
   }
-  if (!res.ok) throw Error(body.error || "目录暂不可用");
-  return body;
+  if (response.status !== 200)
+    throw Error(response.body.error || "目录暂不可用");
+  return response.body;
 }
 function setup() {
   const me = book.me;
@@ -51,7 +72,7 @@ function setup() {
   $("phoneName").disabled = !!me;
   $("endpoint").value = me?.url || "";
   $("endpoint").disabled = !!me?.url;
-  $("register").hidden = !!me?.url;
+  $("register").hidden = $("assistSetup").hidden = !!me?.url;
   $("oldCode").hidden = !!me;
   $("setupError").textContent =
     stored == null ? "无法打开安全存储，请检查设备。" : "";
@@ -77,10 +98,35 @@ function initDevices() {
   }
   $("identity").onclick = setup;
   $("dismissSetup").onclick = () => $("setup").close();
-  $("register").onclick = async () => {
-    if (stored == null) return;
-    $("register").disabled = true;
+  $("register").onclick = () => enroll(null);
+  $("assistSetup").onclick = () => {
     try {
+      normalizeID($("phoneName").value);
+    } catch (e) {
+      $("setupError").textContent = e.message;
+      return;
+    }
+    $("setup").close();
+    begin(null, null, null, async (qr) => {
+      $("setup").showModal();
+      await enroll(qr);
+    });
+  };
+  async function enroll(qr) {
+    if (stored == null) return;
+    $("register").disabled =
+      $("assistSetup").disabled =
+      $("dismissSetup").disabled =
+        true;
+    $("setupError").textContent = qr ? "正在通过电脑登记…" : "正在联系目录…";
+    try {
+      if (qr) {
+        if (!qr.url) throw Error("请在电脑上先登记目录");
+        const entered = $("endpoint").value.trim().replace(/\/+$/, "");
+        if (entered && entered !== qr.url)
+          throw Error("二维码和填写的目录不一致");
+        $("endpoint").value = qr.url;
+      }
       const name = normalizeID($("phoneName").value),
         url = $("endpoint").value.trim().replace(/\/+$/, "");
       if (url && !/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url))
@@ -99,6 +145,7 @@ function initDevices() {
           code ? "recover" : "register",
           { kind: "phone", name, recovery, code },
           me,
+          qr,
         );
         me.uid = r.uid;
       }
@@ -118,9 +165,12 @@ function initDevices() {
     } catch (e) {
       $("setupError").textContent = e.message;
     } finally {
-      $("register").disabled = false;
+      $("register").disabled =
+        $("assistSetup").disabled =
+        $("dismissSetup").disabled =
+          false;
     }
-  };
+  }
   $("newCode").oncancel = (e) => e.preventDefault();
   $("savedCode").onclick = () => {
     $("codeText").textContent = "";

@@ -284,7 +284,7 @@ $("macForm").onsubmit = (e) => {
       : "请检查网卡地址和网络。",
   );
 };
-async function begin(saved = null, id = null, password = null) {
+async function begin(saved = null, id = null, password = null, onScan = null) {
   if (busy) return end("已取消");
   token = saved;
   busy = true;
@@ -337,6 +337,10 @@ async function begin(saved = null, id = null, password = null) {
         if (!/^[0-9a-f]{32}$/.test(t.room) || atob(t.key).length !== 32)
           throw Error();
         stopCamera();
+        if (onScan) {
+          end("已识别电脑");
+          return await onScan(t);
+        }
         return await connect(t, g);
       }
       await new Promise((r) => setTimeout(r, 180));

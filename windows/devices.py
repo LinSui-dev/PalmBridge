@@ -214,6 +214,7 @@ class Hub(Session):
         self.invites = {}
         self.subscribed = set()
         self.last_lookup = []
+        self.bridge_seen = {}
         super().__init__(devices.qr, True, ui, track, control, None, guard)
 
     def online(self, client, *args):
@@ -256,6 +257,8 @@ class Hub(Session):
             return auth, data, known, True
         if d.data["name"] and room == d.qr["room"] and now < d.expiry:
             data = unpack(d.qr, payload)
+            if data.get("type") == "assist":
+                return d.qr, data, {}, False
             phone = data.get("phone", {})
             if not re.fullmatch("[a-f0-9]{32}", phone.get("uid", "")):
                 return
@@ -305,6 +308,34 @@ class Hub(Session):
             qos=1,
         )
 
+    async def assist(self, auth, data):
+        now = time.time()
+        nonce = data.get("nonce")
+        if (
+            not self.devices.data["url"]
+            or not isinstance(nonce, str)
+            or not re.fullmatch("[a-f0-9-]{36}", nonce)
+            or abs(now - data["time"]) > 60
+        ):
+            return
+        self.bridge_seen = {n: t for n, t in self.bridge_seen.items() if t > now}
+        if nonce in self.bridge_seen or len(self.bridge_seen) >= 48:
+            return
+        self.bridge_seen[nonce] = now + 125
+        try:
+            packet = data["packet"]
+            if not isinstance(packet, dict) or len(json.dumps(packet)) > 12500:
+                return
+            result = await self.devices.request("bridge", packet=packet)
+        except Exception:
+            result = None
+        if not self.closed:
+            self.client.publish(
+                "palmbridge/" + auth["room"] + "/answer",
+                pack(auth, dict(type="assisted", nonce=nonce, result=result)),
+                qos=1,
+            )
+
     async def offer(self, payload, topic):
         if (
             self.closed
@@ -318,6 +349,10 @@ class Hub(Session):
                 if not result or self.closed:
                     return
                 auth, data, phone, known = result
+                if data["type"] == "assist":
+                    if known or auth is self.devices.qr:
+                        self.loop.create_task(self.assist(auth, data))
+                    return
                 if data["type"] == "candidate":
                     if auth["room"] != self.token["room"]:
                         return

@@ -87,6 +87,20 @@ def row(layout, *items):
     layout.addLayout(box)
 
 
+class TrayMenu(QMenu):
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.RightButton:
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.RightButton:
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
 class DesktopWindow(QWidget):
     def __init__(self, devices, pool, session, power):
         super().__init__()
@@ -150,23 +164,40 @@ class DesktopWindow(QWidget):
         nav.addWidget(self.connection)
         self.relay_state = label("")
         nav.addWidget(self.relay_state)
-        self.stop = button("断开当前连接", lambda: self.run(session.disconnect()))
+        self.stop = button("断开当前连接", self.request_disconnect)
         nav.addWidget(self.stop)
         self.tray = QSystemTrayIcon(self.windowIcon(), self)
         self.tray.setToolTip("PalmBridge")
-        self.menu = QMenu(self)
+        self.menu = TrayMenu(self)
         self.menu.addAction("打开主界面", self.open)
-        self.menu.addAction("断开当前连接", lambda: self.run(session.disconnect()))
+        self.menu.addAction("断开当前连接", self.request_disconnect)
         self.menu.addSeparator()
         action = self.menu.addAction("防止自动睡眠")
         action.setCheckable(True)
         action.setChecked(True)
         action.toggled.connect(self.stay.setChecked)
         self.stay.toggled.connect(action.setChecked)
-        self.menu.addAction("退出程序", self.quit)
+        self.menu.addAction("退出程序", self.request_exit)
         self.tray.activated.connect(self.activate)
         self.tray.show()
         self.tick()
+
+    def request_disconnect(self):
+        current = self.session.pc
+        if not current:
+            return
+
+        def disconnect():
+            if self.session.pc is current:
+                self.run(self.session.disconnect())
+
+        self.confirm("断开当前手机？远程操作将立即结束。", disconnect)
+
+    def request_exit(self):
+        if not self.session.pc:
+            self.quit()
+            return
+        self.confirm("退出 PalmBridge 会结束远程控制，确认退出？", self.quit)
 
     def activate(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Context:

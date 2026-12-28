@@ -57,6 +57,8 @@ async def run():
         )
 
     async def assets(route):
+        if route.request.url.endswith("/vendor/directory-pin.json"):
+            return await route.fulfill(json=await call("__pin", {}))
         await route.fulfill(
             path=ROOT
             / "android/app/src/main/assets"
@@ -122,6 +124,18 @@ async def run():
                 for page in phones:
                     assert await page.locator("#computerList strong").count() == 2
                 print("Four independent pairings and busy rejection passed")
+                page = phones[0]
+                await page.route(URL + "/**", lambda route: route.abort())
+                result = await page.evaluate("directory('status',{ids:book.list.map(p=>p.uid)})")
+                assert len(result["devices"]) == 2
+                uid = await page.evaluate("""async qr=>{
+                    const me={url:qr.url,secret:randomHex(32),uid:randomHex(16)};
+                    return (await directory('register',{kind:'phone',name:'丙',recovery:randomHex(32)},me,qr)).uid
+                }""", hubs[0].devices.qr_data())
+                assert uid
+                await login(page, "A")
+                await leave(page, hubs[0])
+                print("Offline directory fallback passed")
                 await browser.close()
     finally:
         await asyncio.gather(*(h.close() for h in hubs))
