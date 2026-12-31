@@ -29,3 +29,6 @@ relay-usage.sqlite3*
 android/app/src/main/assets/vue/
 src-tauri/target/
 src-tauri/gen/
+
+# Local agent skills
+/.agents/skills/
