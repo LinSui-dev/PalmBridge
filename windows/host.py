@@ -1,5 +1,6 @@
 import asyncio
 import ctypes
+from PySide6.QtCore import QEvent
 import queue
 import sys
 import time
@@ -116,6 +117,8 @@ async def main(test=False):
         try:
             while not window.done:
                 app.processEvents()
+                # processEvents alone does not drain Qt deferred deletions.
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 while not messages.empty():
                     window.connection.setText(messages.get())
                 if time.monotonic() >= next_tick:

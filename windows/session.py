@@ -214,7 +214,8 @@ class Session:
         self.active_nonce = nonce
         self.pending = []
         self.remote_ready = False
-        self.ui("正在建立直连")
+        self.ready_pc = None
+        self.ui("正在重新连接" if self.attempt else "正在连接手机")
         authorized = self.paired
         replacement = fresh()
         if hasattr(self, "devices"):
@@ -281,6 +282,7 @@ class Session:
                         if cursor:
                             dc.send(json.dumps(cursor))
                         if event == ["ready"]:
+                            self.ready_pc = pc
                             self.ui("手机已连接")
                 except Exception:
                     self.ui("输入失败，请检查窗口权限")
@@ -343,6 +345,7 @@ class Session:
         if self.pc is pc:
             self.control(["release"])
             self.pc = None
+            self.ready_pc = None
             self.ui("会话已结束")
             await pc.close()
 

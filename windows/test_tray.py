@@ -27,11 +27,36 @@ class TrayTest(unittest.IsolatedAsyncioTestCase):
                 for n in range(3):
                     win.pages.setCurrentIndex(n)
                     app.processEvents()
+                phone = dict(uid="test", name="Android")
+                devices.grant(phone, {"room":"test"}, True, "flow")
+                win.navigate(1)
+                old = win.authorized.itemAt(0).widget()
+                self.assertEqual(old.objectName(), "phoneRow")
+                devices.revoke("test")
+                win.navigation[1].click()
+                self.assertTrue(old.isHidden())
+                self.assertIsNone(old.parent())
+                self.assertEqual(win.phone_count.text(), "暂无授权手机")
+                session.pc, session.owner, session.attempt = object(), phone, 0
+                win.tick()
+                self.assertTrue(win.spinner.timer.isActive())
+                self.assertEqual(win.connection.text(), "正在连接手机")
+                session.attempt = 1
+                win.tick()
+                self.assertEqual(win.connection.text(), "正在重新连接")
+                session.ready_pc = session.pc
+                win.tick()
+                self.assertFalse(win.spinner.timer.isActive())
+                session.pc = session.owner = None
                 win.activate(QSystemTrayIcon.ActivationReason.Context)
                 for _ in range(4):
                     await asyncio.sleep(0.015)
                     app.processEvents()
                 session.pc = object()
+                exit_pos = win.menu.actionGeometry(win.menu.actions()[-1]).center()
+                QTest.mouseClick(win.menu, Qt.MouseButton.RightButton, pos=exit_pos)
+                QTest.mouseRelease(win.menu, Qt.MouseButton.LeftButton, pos=exit_pos)
+                self.assertTrue(win.menu.isVisible())
                 action = win.menu.actions()[1]
                 QTest.mouseClick(
                     win.menu,

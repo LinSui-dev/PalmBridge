@@ -10,8 +10,8 @@ from pathlib import Path
 import qrcode
 from budget import GB
 from cloudrelay import ENDPOINTS
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor, QIcon, QPixmap
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCursor, QIcon, QPixmap, QPainter, QPen, QColor
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -33,8 +33,13 @@ ICON_PATH = str(Path(__file__).parent / "assets" / "palmbridge.ico")
 STYLE = """
 QWidget {font: 14px "Microsoft YaHei UI"; color:#133737; background:#f4f8f6}
 QWidget#sidebar,QWidget#sidebar QLabel {background:#102f30;color:#ddf2ed}
-QWidget#sidebar QPushButton {background:#102f30;color:#c6e3dc;text-align:left;padding:12px}
-QWidget#sidebar QPushButton:checked,QWidget#sidebar QPushButton:hover {background:#23504e;color:#a5f1d9}
+QWidget#sidebar QPushButton {background:#183f40;color:#deefeb;text-align:left;padding:11px;border:1px solid #34605e}
+QWidget#sidebar QPushButton:checked,QWidget#sidebar QPushButton:hover {background:#24605a;color:white;border:1px solid #6bb4a5}
+QWidget#sidebar QPushButton#disconnect {color:#ffd8cc;border:1px solid #ce9787;text-align:center}
+QWidget#phoneRow {background:white;border:1px solid #cfdfda;border-radius:10px}
+QWidget#phoneRow QLabel {background:transparent}
+QPushButton#revoke {background:white;color:#a23726;border:1px solid #dca89f}
+QPushButton#revoke:hover {background:#fff0ed}
 QLabel#brand {font-size:21px;font-weight:700}
 QLabel#heading {font-size:24px;font-weight:700}
 QLabel#deviceID {font-size:27px;font-weight:600;color:#006b60}
@@ -42,7 +47,7 @@ QLabel#muted {color:#496864;font-size:13px}
 QLabel#warning {color:#914521;background:#fff1df;padding:10px;border-radius:7px}
 QLabel#qr {background:white;border:1px solid #dae5e0;border-radius:14px;padding:8px}
 QLineEdit,QComboBox {background:white;border:1px solid #bfd4cd;padding:9px;border-radius:7px;min-height:20px}
-QPushButton {background:#e1ede8;color:#14594e;border-radius:8px;padding:10px 14px}
+QPushButton {background:#e1ede8;color:#14594e;border:1px solid #abcfc3;border-radius:8px;padding:10px 14px}
 QPushButton:hover {background:#cfe7de}
 QPushButton#primary {background:#00695f;color:white;font-weight:600}
 QPushButton#primary:hover {background:#00554a}
@@ -87,15 +92,47 @@ def row(layout, *items):
     layout.addLayout(box)
 
 
+class Spinner(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(20, 20)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.update)
+
+    def set_busy(self, busy):
+        self.setVisible(busy)
+        if busy and not self.timer.isActive():
+            self.timer.start(40)
+        elif not busy:
+            self.timer.stop()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#86efce"), 2.5))
+        painter.drawArc(3, 3, 14, 14, -int(time.monotonic() * 360 % 360) * 16, 256 * 16)
+        painter.end()
+
+
 class TrayMenu(QMenu):
+    pressed_action = None
+
+    def showEvent(self, event):
+        self.pressed_action = None
+        super().showEvent(event)
+
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.RightButton:
+        self.pressed_action = None
+        if event.button() != Qt.MouseButton.LeftButton:
             event.accept()
             return
+        self.pressed_action = self.actionAt(event.position().toPoint())
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.RightButton:
+        pressed, self.pressed_action = self.pressed_action, None
+        if (event.button() != Qt.MouseButton.LeftButton or pressed is None
+                or pressed != self.actionAt(event.position().toPoint())):
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -136,13 +173,15 @@ class DesktopWindow(QWidget):
         body.setContentsMargins(18, 10, 24, 15)
         shell.addLayout(body, 1)
         body.addWidget(self.pages)
-        self.notice = label("关闭窗口后仍可连接。可在系统托盘退出。", "muted")
+        self.notice = label("", "muted")
         self.notice.setMinimumHeight(36)
         body.addWidget(self.notice)
+        self.navigation = []
         for i, (name, create) in enumerate(
             [("本机", self.local), ("授权手机", self.access), ("中继服务", self.relays)]
         ):
-            b = button(name, lambda n=i: self.pages.setCurrentIndex(n))
+            b = button(name, lambda n=i: self.navigate(n))
+            self.navigation.append(b)
             b.setCheckable(True)
             b.setAutoExclusive(True)
             b.setChecked(i == 0)
@@ -159,12 +198,15 @@ class DesktopWindow(QWidget):
             layout.addStretch()
             area.setWidget(panel)
             self.pages.addWidget(area)
+        self.pages.currentChanged.connect(self.page_changed)
         nav.addStretch()
         self.connection = label("正在连接协调服务")
-        nav.addWidget(self.connection)
+        self.spinner = Spinner()
+        row(nav, self.spinner, self.connection)
         self.relay_state = label("")
         nav.addWidget(self.relay_state)
         self.stop = button("断开当前连接", self.request_disconnect)
+        self.stop.setObjectName("disconnect")
         nav.addWidget(self.stop)
         self.tray = QSystemTrayIcon(self.windowIcon(), self)
         self.tray.setToolTip("PalmBridge")
@@ -201,14 +243,23 @@ class DesktopWindow(QWidget):
 
     def activate(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Context:
-            self.menu.popup(QCursor.pos())
+            if not self.menu.isVisible():
+                self.menu.popup(QCursor.pos())
         elif reason in (
             QSystemTrayIcon.ActivationReason.DoubleClick,
             QSystemTrayIcon.ActivationReason.Trigger,
         ):
             self.open()
 
+    def navigate(self, index):
+        self.navigation[index].setChecked(True)
+        if index != self.pages.currentIndex():
+            self.pages.setCurrentIndex(index)
+        elif index == 1:
+            self.refresh_phones()
+
     def open(self):
+        self.refresh_phones()
         self.showNormal()
         self.raise_()
         self.activateWindow()
@@ -279,7 +330,7 @@ class DesktopWindow(QWidget):
         right = QVBoxLayout()
         right.addWidget(label("手机扫码配对", "brand"))
         right.addWidget(
-            label("请仅向信任的手机展示二维码。扫码后可直接控制电脑。", "muted")
+            label("扫码即可控制电脑，请勿分享。", "muted")
         )
         self.expires = label("")
         right.addWidget(self.expires)
@@ -346,20 +397,29 @@ class DesktopWindow(QWidget):
             self.run(apply())
 
     def access(self, l):
-        l.addWidget(
-            label("每台电脑只允许一部手机同时控制。撤销当前手机会立即断开。", "muted")
-        )
+        self.phone_count = label("", "muted")
+        header = QHBoxLayout()
+        header.addWidget(self.phone_count, 1)
+        header.addWidget(button("刷新列表", self.refresh_phones))
+        l.addLayout(header)
+
         self.authorized = QVBoxLayout()
         l.addLayout(self.authorized)
+
+    def page_changed(self, index):
+        self.navigation[index].setChecked(True)
+        if index == 1:
+            self.refresh_phones()
 
     def forget(self, uid, name):
         async def remove():
             self.devices.revoke(uid)
+            self.refresh_phones()
             self.session.subscribe()
             if self.session.owner and self.session.owner["uid"] == uid:
                 await self.session.disconnect()
 
-        self.confirm("撤销手机「" + name + "」的访问权限？", lambda: self.run(remove()))
+        self.confirm("撤销「" + name + "」的授权？若正在控制，将立即断开。", lambda: self.run(remove()))
 
     def relays(self, l):
         self.strategy = QComboBox()
@@ -577,7 +637,7 @@ class DesktopWindow(QWidget):
             else "设置 ID 后可用"
         )
         active = self.session.owner if self.session.pc else None
-        self.stop.setEnabled(bool(active))
+        self.stop.setVisible(bool(active))
         mode = self.pool.settings["mode"]
         selected = self.pool.selected if mode == "auto" else self.pool.items.get(mode)
         if mode == "off":
@@ -598,40 +658,13 @@ class DesktopWindow(QWidget):
         else:
             summary = "仅直连"
         self.relay_state.setText(summary)
-        if active:
-            self.connection.setText("当前手机 · " + active["name"])
-        phones = [
-            (
-                p["uid"],
-                p["name"] + (" · 扫码" if p.get("source") else " · ID"),
-                "flow" in p,
-                bool(active and active["uid"] == p["uid"]),
-            )
-            for p in d.entries()
-        ]
-        if phones != self.phones or not self.authorized.count():
-            self.phones = phones
-            while self.authorized.count():
-                w = self.authorized.takeAt(0).widget()
-                if w:
-                    w.deleteLater()
-            if not phones:
-                self.authorized.addWidget(
-                    label("暂无授权手机。使用手机扫码或输入本机 ID 添加。", "muted")
-                )
-            for uid, n, temp, online in phones:
-                linebox = QWidget()
-                h = QHBoxLayout(linebox)
-                h.addWidget(
-                    label(
-                        n
-                        + (" · 临时" if temp else "")
-                        + (" · 正在控制" if online else "")
-                    ),
-                    1,
-                )
-                h.addWidget(button("撤销", lambda u=uid, v=n: self.forget(u, v)))
-                self.authorized.addWidget(linebox)
+        connecting = self.session.pc is not None and getattr(self.session, "ready_pc", None) is not self.session.pc
+        self.spinner.set_busy(connecting)
+        if connecting:
+            self.connection.setText("正在重新连接" if self.session.attempt else "正在连接手机")
+        elif active:
+            self.connection.setText("已连接 · " + active["name"])
+        self.refresh_phones()
         self.uid.setText("电脑内部标识 · " + d.data["uid"])
         p = self.pool.items.get(self.service.currentData())
         if not p:
@@ -651,3 +684,45 @@ class DesktopWindow(QWidget):
                     f"测速 {p.score} ms" if p.score is not None else "测速未通过"
                 )
             self.meter.setText("\n".join(info))
+
+    def refresh_phones(self):
+        d = self.devices
+        active = self.session.owner if self.session.pc and getattr(self.session, "ready_pc", None) is self.session.pc else None
+        phones = [
+            (
+                p["uid"],
+                p["name"] + (" · 扫码" if p.get("source") else " · ID"),
+                "flow" in p,
+                bool(active and active["uid"] == p["uid"]),
+            )
+            for p in d.entries()
+        ]
+        if phones != self.phones or not self.authorized.count():
+            self.phones = phones
+            self.phone_count.setText(f"已授权 {len(phones)} 部手机" if phones else "暂无授权手机")
+            while self.authorized.count():
+                w = self.authorized.takeAt(0).widget()
+                if w:
+                    w.hide()
+                    w.setParent(None)
+                    w.deleteLater()
+            if not phones:
+                self.authorized.addWidget(
+                    label("扫码或使用电脑 ID 连接后，授权记录会显示在这里。", "muted")
+                )
+            for uid, n, temp, online in phones:
+                linebox = QWidget()
+                linebox.setObjectName("phoneRow")
+                h = QHBoxLayout(linebox)
+                h.addWidget(
+                    label(
+                        n
+                        + (" · 临时" if temp else "")
+                        + (" · 正在控制" if online else "")
+                    ),
+                    1,
+                )
+                revoke = button("撤销授权", lambda u=uid, v=n: self.forget(u, v))
+                revoke.setObjectName("revoke")
+                h.addWidget(revoke)
+                self.authorized.addWidget(linebox)
