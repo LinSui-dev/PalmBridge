@@ -25,3 +25,6 @@ directory/.dev.vars*
 devices.bin
 services.bin
 relay-usage.sqlite3*
+
+# Local agent skills
+/.agents/skills/
