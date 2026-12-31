@@ -166,47 +166,29 @@ function initDevices() {
   });
   setInterval(() => refreshDevices(), 15000);
 }
+document.addEventListener("palm-device", ({ detail }) => {
+  const pc = book.list.find((item) => item.uid === detail.uid);
+  if (!pc || busy) return;
+  if (!detail.manage) return begin(pc);
+  editing = pc;
+  $("deviceName").textContent = pc.name;
+  $("alias").value = pc.alias || "";
+  $("wake").hidden = $("forget").hidden = false;
+  $("device").showModal();
+});
 function renderDevices() {
-  const list = $("computerList");
-  list.replaceChildren();
-
-  for (const el of ["identity", "scan", "target", "remember", "refresh"])
-    $(el).disabled = busy;
-  if (!book.list.length)
-    list.textContent = "还没有电脑。扫码或输入 ID 连接后，可在这里快速访问。";
-  for (const pc of [...book.list].sort((a, b) => b.last - a.last)) {
-    const row = document.createElement("div"),
-      open = document.createElement("button"),
-      more = document.createElement("button"),
-      title = document.createElement("strong"),
-      meta = document.createElement("small");
-    title.textContent = pc.alias || pc.name;
-    const state = states.get(pc.uid) || "状态未知";
-    meta.textContent = [
-      pc.alias ? pc.name : "",
-      state,
-      pc.last ? new Date(pc.last).toLocaleString() : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    open.append(title, meta);
-    open.dataset.online = String(state === "在线");
-    open.onclick = () => {
-      if (!busy) begin(pc);
-    };
-    more.textContent = "•••";
-    more.setAttribute("aria-label", "管理 " + pc.name);
-    more.onclick = () => {
-      editing = pc;
-      $("deviceName").textContent = pc.name;
-      $("alias").value = pc.alias || "";
-      $("wake").hidden = $("forget").hidden = false;
-      $("device").showModal();
-    };
-    open.disabled = more.disabled = busy;
-    row.append(open, more);
-    list.append(row);
-  }
+  PalmHome.update(
+    [...book.list]
+      .sort((a, b) => b.last - a.last)
+      .map(({ uid, name, alias, last }) => ({
+        uid,
+        name,
+        alias,
+        last,
+        status: states.get(uid) || "状态未知",
+      })),
+    busy,
+  );
 }
 async function refreshDevices(manual = false) {
   if (busy || refreshing || document.hidden || $("home").hidden) return;
@@ -216,7 +198,7 @@ async function refreshDevices(manual = false) {
   }
   const rev = revision;
   refreshing = true;
-  $("refresh").textContent = "刷新中";
+  $("refresh").classList.add("loading");
   try {
     const rows = [];
     for (let i = 0; i < book.list.length; i += 100)
@@ -245,7 +227,7 @@ async function refreshDevices(manual = false) {
     if (manual && !busy) $("status").textContent = "暂时无法刷新，仍可尝试连接";
   } finally {
     refreshing = false;
-    $("refresh").textContent = "刷新";
+    $("refresh").classList.remove("loading");
     if (!busy) renderDevices();
   }
 }

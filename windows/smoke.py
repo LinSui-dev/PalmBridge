@@ -64,9 +64,7 @@ async def run():
 
             async def serve(route):
                 await route.fulfill(
-                    path=assets / route.request.url.split("/")[-1]
-                    if "/vendor/" not in route.request.url
-                    else assets / "vendor" / route.request.url.split("/")[-1]
+                    path=assets / route.request.url.split("palm.invalid/")[1]
                 )
 
             await page.route("https://palm.invalid/**", serve)

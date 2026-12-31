@@ -31,21 +31,6 @@ header {
   color: #007768;
   font-size: 26px;
 }
-main section {
-  margin: auto;
-  width: min(100%, 400px);
-  text-align: center;
-  padding: 24px 0;
-}
-aside {
-  margin: auto;
-  width: min(64vw, 30dvh, 270px);
-  color: #518680;
-}
-aside svg {
-  display: block;
-  width: 100%;
-}
 h1 {
   font-size: 28px;
   margin: 20px 0 8px;
@@ -452,14 +437,14 @@ input {
   min-height: 44px;
 }
 
+#home {
+  padding: 0;
+  background: #f6f9f8;
+}
 #center {
+  width: min(100%, 560px);
   margin: 0 auto;
   text-align: left;
-  width: min(100%, 540px);
-  padding: 26px 0;
-}
-#home header {
-  justify-content: flex-start;
 }
 #home button {
   cursor: pointer;
@@ -467,29 +452,48 @@ input {
 #home button:disabled {
   opacity: 0.55;
 }
-#identity,
-.listTitle button,
-#scan,
-#computerList button {
-  background: transparent;
-  color: #00695f;
+#mobile header {
+  color: white;
+  background: #103838;
+  padding: 20px 22px 0;
+  letter-spacing: -0.5px;
+  gap: 7px;
 }
-#identity {
+#mobile header > svg {
+  width: 35px;
+  height: 35px;
+  color: #93f1d1;
+}
+#mobile button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  gap: 10px;
+  font-weight: 600;
+}
+#mobile #identity {
   margin-left: auto;
-  max-width: 48%;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
+  color: #dbf9f1;
+  background: #234c4b;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
 }
-#center input:not([type="checkbox"]) {
-  width: 100%;
-  background: white;
-  color: #102f30;
-  border: 1px solid #afc7bf;
-  border-radius: 12px;
-  min-height: 52px;
-  padding: 12px;
-  font: inherit;
+#mobile button svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+.connect {
+  background: #103838;
+  color: white;
+  padding: 20px 24px 26px;
+  border-radius: 0 0 26px 26px;
+}
+#headline {
+  font-size: 25px;
+  margin: 4px 0 18px;
 }
 #targetLine,
 .listTitle,
@@ -499,80 +503,153 @@ input {
   align-items: center;
   gap: 10px;
 }
-#targetLine #target {
-  flex: 1;
-  font-size: 19px;
+#targetLine {
+  background: #fff;
+  border-radius: 12px;
+  padding-right: 4px;
+  gap: 0;
 }
-#scan {
+#center input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  background: white;
+  color: #102f30;
+  border: 1px solid #afc7bf;
+  border-radius: 12px;
+  min-height: 52px;
+  padding: 12px;
+  font: inherit;
+}
+#targetLine #target {
+  border: none;
+  flex: 1;
+  min-height: 56px;
+  font-size: 18px;
+  padding-left: 16px;
+}
+#mobile #scan {
+  background: transparent;
+  color: #00695f;
   padding: 10px;
 }
+#mobile #scan svg {
+  width: 26px;
+  height: 26px;
+}
 #keep {
-  min-height: 48px;
+  min-height: 50px;
   font-size: 14px;
-  color: #345956;
+  color: #ddf4ef;
 }
 #keep input {
-  flex: 0 0 20px;
-  min-height: 20px;
+  accent-color: #86e8bf;
+  flex: 0 0 19px;
+  min-height: 19px;
+  width: 19px;
+  height: 19px;
+  margin: 0;
   padding: 0;
-  accent-color: #00695f;
-  width: 18px;
-  height: 18px;
+}
+#mobile #start {
+  color: #0b3c33;
+  background: #8ce9c7;
+  min-height: 52px;
+  font-size: 17px;
+}
+#mobile #start:active {
+  background: #67cbaa;
 }
 #status {
-  margin: 12px 0 16px;
+  color: #e1f6f2;
   font-size: 14px;
-  min-height: 24px;
+  margin: 12px 0 0;
+}
+#status:empty {
+  display: none;
 }
 .listTitle {
-  border-bottom: 1px solid #c8dbd5;
+  padding: 18px 22px 0;
   justify-content: space-between;
 }
 #center h2 {
   font-size: 19px;
   overflow-wrap: anywhere;
 }
+#mobile #refresh,
+#computerList button {
+  color: #17675c;
+  background: none;
+  padding: 10px;
+  min-width: 44px;
+}
+#refresh.loading svg {
+  animation: spin 0.9s linear infinite;
+}
 #computerList {
-  font-size: 14px;
-  line-height: 1.55;
-  color: #466764;
-  padding-top: 14px;
+  padding: 0 22px 24px;
 }
 #computerList > div {
-  border-bottom: 1px solid #d6e5df;
+  border-bottom: 1px solid #dae6e2;
 }
 #computerList button:first-child {
   flex: 1;
   text-align: left;
   min-width: 0;
-  padding: 14px 0;
+  padding: 17px 0;
+  justify-content: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  gap: 14px;
+}
+#computerList button:first-child svg {
+  width: 44px;
+  height: 44px;
+  background: #e1efeb;
+  border-radius: 12px;
+  padding: 10px;
 }
 #computerList strong,
 #computerList small {
   display: block;
-  overflow-wrap: anywhere;
-  white-space: normal;
 }
 #computerList strong {
-  color: #123635;
-  font-size: 17px;
+  font-size: 16px;
+  color: #153936;
 }
 #computerList small {
-  color: #466764;
+  font-weight: 400;
+  color: #526966;
   font-size: 13px;
-  margin-top: 6px;
+  margin-top: 4px;
 }
-#computerList strong::before {
-  content: "";
-  display: inline-block;
-  border-radius: 50%;
-  width: 9px;
-  height: 9px;
-  background: #97aba7;
-  margin-right: 9px;
+#computerList [data-online="true"] small {
+  color: #00695f;
 }
-#computerList [data-online="true"] strong::before {
-  background: #00826e;
+.blank {
+  text-align: center;
+  padding-top: clamp(16px, 6vh, 75px);
+}
+.blank svg {
+  width: 128px;
+  margin-bottom: 15px;
+}
+.blank p {
+  margin-top: 7px;
+  font-size: 14px;
+}
+@media (max-height: 500px) {
+  #mobile header {
+    padding-top: 4px;
+  }
+  .connect {
+    padding: 6px 18px 16px;
+  }
+  #headline {
+    display: none;
+  }
+  .listTitle {
+    padding-top: 4px;
+  }
 }
 #center dialog {
   text-align: left;

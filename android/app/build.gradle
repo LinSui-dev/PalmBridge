@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '9.1.1' }
 android {
  namespace 'dev.palmbridge'
  compileSdk 35
- defaultConfig { minSdk 26; targetSdk 35; versionCode 11; versionName '2.0.0' }
+ defaultConfig { minSdk 26; targetSdk 35; versionCode 12; versionName '2.1.0-dev' }
 }
 tasks.register('vendor', Copy) {
  into 'src/main/assets/vendor'
@@ -11,3 +11,11 @@ tasks.register('vendor', Copy) {
  doLast { if (!file('src/main/assets/vendor/jsQR.js').exists()) throw new GradleException('Run npm ci') }
 }
 preBuild.dependsOn vendor
+
+tasks.register('mobileUi', Exec) {
+ workingDir rootProject.projectDir.parentFile
+ commandLine System.getProperty('os.name').startsWith('Windows') ? ['npm.cmd','run','mobile'] : ['npm','run','mobile']
+ inputs.files(fileTree('../../ui/mobile'),file('../../ui/Mark.vue'),file('../../package-lock.json'),file('../../vite.config.ts'))
+ outputs.dir('src/main/assets/vue')
+}
+preBuild.dependsOn mobileUi

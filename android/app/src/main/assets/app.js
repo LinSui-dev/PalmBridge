@@ -82,8 +82,7 @@ function home(message) {
   $("scanner").hidden = true;
   $("desk").hidden = true;
   $("home").hidden = false;
-  $("start").textContent = busy ? "取消" : "连接电脑";
-  $("status").textContent = message || "输入电脑 ID、扫码或选择已授权电脑";
+  $("status").textContent = message || "";
   $("settings").hidden = true;
   renderDevices();
   if (!busy) refreshDevices();

@@ -14,44 +14,8 @@
   </head>
   <body>
     <main id="home">
-      <header>
-        <span class="mark">◩</span> PalmBridge<button id="identity">
-          本机设置
-        </button>
-      </header>
       <section id="center">
-        <h1 id="headline">连接电脑</h1>
-        <div id="targetLine">
-          <input
-            id="target"
-            maxlength="128"
-            aria-label="电脑 ID"
-            placeholder="输入电脑 ID"
-            autocomplete="off"
-          /><button id="scan" aria-label="扫码添加电脑">
-            <svg
-              viewBox="0 0 24 24"
-              width="26"
-              height="26"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M2 12h20" />
-            </svg>
-          </button>
-        </div>
-        <label id="keep"
-          ><input type="checkbox" id="remember" checked />记住此设备</label
-        >
-        <button class="primary" id="start">连接电脑</button>
-        <p id="status" role="status"></p>
-        <div class="listTitle">
-          <h2>我的电脑</h2>
-          <button id="refresh">刷新</button>
-        </div>
-        <div id="computerList"></div>
-        <button id="settings" hidden>设备设置</button>
+        <div id="mobile"></div>
         <dialog id="setup">
           <h2>目录设置</h2>
           <label
@@ -96,7 +60,6 @@
           <button id="done">完成</button>
         </dialog>
       </section>
-      <footer>仅连接你信任的电脑</footer>
     </main>
     <section id="scanner" hidden aria-label="扫描配对码">
       <video id="camera" hidden muted playsinline></video>
@@ -175,6 +138,7 @@
     </div>
     <script src="vendor/mqtt.min.js"></script>
     <script src="vendor/jsQR.js"></script>
+    <script src="vue/home.js"></script>
     <script src="assist.js"></script>
     <script src="devices.js"></script>
     <script src="app.js"></script>
