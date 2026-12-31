@@ -1,5 +1,7 @@
 # PalmBridge
 
+> **dev · 2.1.0 开发版**　Windows 采用 Tauri 2、Vue 3 与 TypeScript，远控引擎运行在独立 Python 进程。安卓首页使用 Vue，保留原生权限、安全存储、视频和触控模块。正式版仍为 [v2.0.0](https://github.com/LinSui-dev/PalmBridge/releases/tag/v2.0.0)。
+
 用 Android 手机远程操作 Windows 电脑。竖屏扫码绑定，连接后自动横屏。适合临时修改代码、处理文档和管理自己的电脑。
 
 **[v2.0.0 正式版](https://github.com/LinSui-dev/PalmBridge/releases/tag/v2.0.0)** · Windows 10 / 11 · Android 8 及以上 · [MIT](LICENSE)
@@ -58,20 +60,24 @@
 
 ## 从源码构建
 
-以下命令在 Windows 项目根目录执行。使用 Python 3.12、Node.js 22.16+、JDK 21 或本机验证的 Android Studio JBR 25，以及 Android SDK 35。设置 JAVA_HOME 和 ANDROID_HOME。
+以下命令在 Windows 项目根目录执行。使用 Rust stable、适配 Rust 目标的 Windows 链接器和资源编译器、WebView2 Runtime、Python 3.12、Node.js 22.16+、JDK 21 或本机验证的 Android Studio JBR 25，以及 Android SDK 35。设置 JAVA_HOME 和 ANDROID_HOME。
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r windows/requirements.txt pyinstaller==6.22.3
-.venv\Scripts\pyinstaller --windowed --name PalmBridge --icon windows/assets/palmbridge.ico --add-data "windows/assets/palmbridge.ico:assets" --collect-all aiortc windows/host.py
 npm ci
+powershell -NoProfile -ExecutionPolicy Bypass -File windows/build-tauri.ps1
 Push-Location android
 .\gradlew.bat assembleDebug assembleRelease lintDebug
 .\sign-release.ps1
 Pop-Location
 ```
 
-电脑端运行时须保留整个 `dist/PalmBridge` 目录。手机测试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。使用近期 Android System WebView，最低 Android 8。调试包仅供测试。同一密钥构建的调试包可直接覆盖更新。
+电脑端解压 `dist/PalmBridge-时间戳.zip` 并保留完整目录，包含 PalmBridge.exe、WebView2 加载器和 core 目录。退出旧版托盘程序后再启动新版。`PalmBridge.exe --demo` 使用临时配置展示界面，不接受远控。不要在预览模式填入真实凭据。
+
+Windows 构建脚本使用 Tauri 的 Cargo 配置和项目锁文件。安卓 Gradle 构建自动执行 `npm run mobile`。前端模板分别在 `ui/desktop` 和 `ui/mobile`，自建目录请参考[多设备配置](docs/多设备配置.md)。
+
+手机测试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。使用近期 Android System WebView，最低 Android 8。调试包仅供测试。同一密钥构建的调试包可直接覆盖更新。
 
 正式签名包位于 `android/app/build/outputs/apk/release/PalmBridge.apk`。脚本使用 Android Build Tools 36.0.0，签名文件在 `%LOCALAPPDATA%\PalmBridge\signing`。密钥库为 release.p12，密码通过当前 Windows 用户的 DPAPI 保护。请在原账号可用时将密钥及可恢复的密码安全备份到仓库外，单独复制 DPAPI 文件不保证换机可用。切勿提交签名材料。
 
@@ -82,10 +88,14 @@ Pop-Location
 ```powershell
 openspec validate --all --strict
 .venv\Scripts\python -m unittest discover windows
-.venv\Scripts\python windows/host.py --self-test
+npm run typecheck
+npm run web
+npm run mobile
 .venv\Scripts\python -m pip install playwright
 .venv\Scripts\python windows/smoke.py
 ```
+
+旧 Qt 入口 `windows/host.py` 保留用于回归对照，新版桌面包不依赖 Qt。
 
 使用 Node 22.16+ 运行 `node directory/test.mjs` 校验目录，运行 `.venv/Scripts/python windows/multi_smoke.py` 测试多对多。双端联调需先构建安卓资源，使用本机 Edge、模拟相机和合成视频，依赖公共协调服务。测试不会把输入发送到真实桌面。
 
