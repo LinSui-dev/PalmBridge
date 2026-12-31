@@ -369,6 +369,21 @@ class Hub(Session):
                             return
                         self.token = auth
                         self.paired = known
+                        # Display metadata never selects the authenticated identity.
+                        model = data.get("model")
+                        uid = phone["uid"]
+                        if model and uid.startswith(("local-", "qr-")):
+                            try:
+                                title = normalize(model)[:48] + " · " + uid[-6:]
+                            except ValueError:
+                                pass
+                            else:
+                                if phone["name"] != title:
+                                    phone = dict(phone, name=title)
+                                    if known and uid in self.devices.data["phones"]:
+                                        self.devices.update(phones={**self.devices.data["phones"], uid: phone})
+                                    elif known and uid in self.devices.temp:
+                                        self.devices.temp[uid] = phone
                         self.owner = phone
                 else:
                     return

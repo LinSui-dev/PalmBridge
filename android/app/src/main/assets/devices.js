@@ -27,6 +27,7 @@ const uid = book.me?.uid || randomHex(16);
 book.me = {
   uid,
   name: book.me?.name || "Android · " + uid.slice(-6),
+  label: book.me?.label || "",
   url: book.me?.url || "",
   lookup: book.me?.lookup || randomHex(32),
 };
@@ -93,25 +94,33 @@ function rememberPC(t) {
 }
 function initDevices() {
   $("identity").onclick = () => {
+    $("phoneLabel").value = book.me.label;
+    $("directoryOptions").open = false;
     $("endpoint").value = book.me.url;
     $("setupError").textContent = "";
     $("setup").showModal();
   };
   $("dismissSetup").onclick = () => $("setup").close();
   $("saveDirectory").onclick = () => {
+    const label = $("phoneLabel").value.normalize("NFC").trim();
+    if (label.length > 32 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(label)) {
+      $("setupError").textContent = "请输入不超过 32 个字符的可见名称";
+      return;
+    }
     const url = $("endpoint").value.trim().replace(/\/+$/, "");
     if (url && !/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url)) {
+      $("directoryOptions").open = true;
       $("setupError").textContent = "请填写 HTTPS 目录地址";
       return;
     }
-    const old = book.me.url;
-    book.me.url = url;
+    const old = book.me;
+    book.me = { ...old, label, url };
     if (stored == null || !persist()) {
-      book.me.url = old;
+      book.me = old;
       $("setupError").textContent = "无法保存，请检查手机存储";
       return;
     }
-    states.clear();
+    if (old.url !== url) states.clear();
     $("setup").close();
     home();
   };
@@ -173,7 +182,7 @@ document.addEventListener("palm-device", ({ detail }) => {
   editing = pc;
   $("deviceName").textContent = pc.name;
   $("alias").value = pc.alias || "";
-  $("wake").hidden = $("forget").hidden = false;
+  $("forget").hidden = false;
   $("device").showModal();
 });
 function renderDevices() {

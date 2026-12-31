@@ -3,7 +3,7 @@
 }
 :root {
   font:
-    15px/1.5 "Segoe UI",
+    14px/1.5 "Segoe UI",
     "Microsoft YaHei UI",
     sans-serif;
   color: #123737;
@@ -19,10 +19,24 @@ h3,
 p {
   margin: 0;
 }
+html,
+body,
 #root {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+aside,
+main,
+dialog {
+  overscroll-behavior: none;
+  min-height: 0;
+}
+#root {
+  grid-template-rows: minmax(0, 1fr);
   display: grid;
   grid-template-columns: clamp(188px, 22vw, 240px) 1fr;
-  height: 100vh;
+  height: 100%;
 }
 svg {
   width: 19px;
@@ -94,11 +108,11 @@ aside {
 .brand {
   display: flex;
   align-items: center;
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 650;
   gap: 7px;
   letter-spacing: -0.5px;
-  margin-bottom: 46px;
+  margin-bottom: 16px;
 }
 .brand svg {
   height: 39px;
@@ -126,9 +140,10 @@ aside .chosen {
   color: #9ef3d7;
   font-weight: 650;
 }
-.bottom {
-  margin-top: auto;
-  padding: 24px 10px 18px;
+.session {
+  padding: 12px;
+  margin-bottom: 16px;
+  border-block: 1px solid #39605d;
   overflow-wrap: anywhere;
 }
 .live,
@@ -145,13 +160,16 @@ small {
   border-radius: 50%;
   background: #8ee9c1;
 }
-.bottom small,
-.bottom p {
+.session small,
+.session p {
   color: #bbd8d4;
   margin-top: 10px;
 }
-.bottom button {
-  border: 1px solid #8caaa7;
+.session button {
+  width: 100%;
+  justify-content: center;
+  background: #d0f5e8;
+  color: #103b37;
   margin-top: 10px;
 }
 .exit {
@@ -189,14 +207,14 @@ small,
   overflow-wrap: anywhere;
 }
 h1 {
-  font-size: 27px;
+  font-size: 24px;
 }
 h2 {
-  font-size: 21px;
+  font-size: 19px;
   overflow-wrap: anywhere;
 }
 h3 {
-  font-size: 17px;
+  font-size: 16px;
   margin: 25px 0 10px;
 }
 .pair {
@@ -210,7 +228,7 @@ h3 {
   min-width: 0;
 }
 .pair h2 {
-  font-size: clamp(25px, 3.3vw, 40px);
+  font-size: clamp(23px, 3vw, 34px);
   line-height: 1.25;
   margin: 10px 0;
   letter-spacing: -0.6px;
@@ -308,12 +326,27 @@ h3 {
   margin: 18px 0;
 }
 .provider {
-  padding: 18px 0;
-  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  margin-bottom: 12px;
+  border-block: 1px solid #c4d8d3;
+  overflow-wrap: anywhere;
 }
+.provider + .provider { border-top: 0; }
 .provider .bar {
-  margin: 0 0 9px;
+  margin: 0 0 10px;
+  gap: 8px;
 }
+.provider .bar button { flex-shrink: 0; }
+.provider .check { margin-left: auto; }
+.provider .metrics {
+  padding: 12px 0;
+  margin: 10px 0;
+  border-block: 1px solid var(--line);
+  gap: 0;
+}
+.metrics > div { flex: 1; }
+.metrics > div + div { padding-left: 14px; border-left: 1px solid var(--line); }
+.provider p + p { margin-top: 6px; }
 .metrics {
   display: flex;
   gap: 30px;
@@ -325,7 +358,7 @@ h3 {
 strong {
   display: block;
   color: #133e3b;
-  font-size: 17px;
+  font-size: 16px;
 }
 input:not([type="checkbox"]),
 select {
@@ -374,10 +407,6 @@ dialog h3 {
 }
 dialog p {
   margin: 12px 0;
-}
-dialog .primary:only-of-type,
-form > .primary {
-  width: 100%;
 }
 .warning {
   color: #8b4519;
@@ -433,9 +462,33 @@ form > .primary {
 aside .exit {
   margin-top: auto;
 }
-.bottom + .exit {
-  margin-top: 0;
+.session.online {
+  background: #1d504c;
+  border: none;
+  border-radius: 10px;
 }
+.session.online p {
+  color: white;
+  font-weight: 650;
+}
+.session.online button:hover { background: #fff; }
+.session.online .live { color: #95f4d1; }
+.actions,
+.service-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.service-tools {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.service-tools button:only-child {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+.actions button { min-height: 42px; }
 .qr small {
   font-size: 12px;
   margin-bottom: 8px;
@@ -451,9 +504,17 @@ dialog.wide {
 .fields label {
   margin: 5px 0;
 }
-form > button:not(.primary) {
-  margin-right: 8px;
-}
 .provider > p + button {
   margin-top: 10px;
+}
+
+.reach {
+  margin-top: 6px;
+  font-weight: 600;
+}
+.reach.success {
+  color: #006c60;
+}
+.reach.failed {
+  color: #a3332b;
 }

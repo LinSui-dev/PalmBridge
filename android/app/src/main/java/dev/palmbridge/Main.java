@@ -5,7 +5,6 @@ import android.os.Bundle;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.webkit.*;
-import java.net.*;
 import java.io.*;
 import android.util.Base64;
 import java.security.KeyStore;
@@ -84,7 +83,7 @@ public class Main extends Activity {
             public void onPermissionRequestCanceled(PermissionRequest r) { camera = null; }
         });
         view.addJavascriptInterface(new Vault(), "Vault");
-        view.addJavascriptInterface(new Wake(), "LocalNetwork");
+        view.addJavascriptInterface(new Orientation(), "LocalNetwork");
         networks = getSystemService(ConnectivityManager.class);
         networks.registerDefaultNetworkCallback(changes);
         view.loadUrl(HOME+"index.html");
@@ -106,6 +105,13 @@ public class Main extends Activity {
     }
 
     public class Vault {
+        @JavascriptInterface public String model() {
+            String model = android.os.Build.MODEL;
+            String brand = android.os.Build.BRAND;
+            if (model == null || model.equalsIgnoreCase("unknown")) return "";
+            if (brand == null || model.regionMatches(true, 0, brand, 0, brand.length())) return model;
+            return brand + " " + model;
+        }
         private SecretKey key() throws Exception {
             String alias = "PalmBridgeDevices";
             KeyStore store = KeyStore.getInstance("AndroidKeyStore");
@@ -137,7 +143,7 @@ public class Main extends Activity {
         }
     }
 
-    public class Wake {
+    public class Orientation {
         @JavascriptInterface public void landscape(boolean active) {
             runOnUiThread(() -> {
                 if (android.os.Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController()!=null) {
@@ -154,20 +160,6 @@ public class Main extends Activity {
             });
         }
 
-        @JavascriptInterface public boolean send(String address) {
-            String mac = address.replace(":","").replace("-","");
-            if (!mac.matches("[a-fA-F0-9]{12}")) return false;
-            try (DatagramSocket socket = new DatagramSocket()) {
-                byte[] bytes = new byte[102];
-                for (int i=0; i<102; i++) {
-                    int pos = i%6*2;
-                    bytes[i] = i<6 ? (byte)255 : (byte)Integer.parseInt(mac.substring(pos,pos+2),16);
-                }
-                socket.setBroadcast(true);
-                socket.send(new DatagramPacket(bytes,102,InetAddress.getByName("255.255.255.255"),9));
-                return true;
-            } catch (Exception e) { return false; }
-        }
     }
 
     protected void onPause() {

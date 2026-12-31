@@ -8,7 +8,7 @@ body {
   margin: 0;
   background: #0b2425;
   color: #f3f8f4;
-  font: 16px system-ui;
+  font: 15px system-ui;
   overflow: hidden;
 }
 main {
@@ -54,22 +54,6 @@ footer {
 }
 #start:active {
   background: #004d43;
-}
-.secondary {
-  display: flex;
-  justify-content: space-around;
-  margin-top: 10px;
-}
-.secondary button {
-  background: none;
-  color: #00695f;
-}
-.secondary #forget {
-  color: #903929;
-}
-#macForm {
-  border-radius: 14px;
-  color: white;
 }
 #scanner {
   position: fixed;
@@ -327,10 +311,17 @@ input {
 }
 #extras {
   display: grid;
-  grid-template-columns: repeat(3, minmax(70px, 1fr));
+  width: 356px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   max-height: 100%;
   padding: 8px;
   border-radius: 12px 0 0 0;
+}
+#extras > button { padding-inline: 3px; }
+#switchSide, #leave { grid-column: span 2; }
+@media (max-width: 400px) {
+  #extras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #switchSide, #leave { grid-column: span 1; }
 }
 .left #extras,
 .left #editor {
@@ -453,8 +444,8 @@ input {
   opacity: 0.55;
 }
 #mobile header {
-  color: white;
-  background: #103838;
+  color: #123b37;
+  background: transparent;
   padding: 20px 22px 0;
   letter-spacing: -0.5px;
   gap: 7px;
@@ -462,7 +453,7 @@ input {
 #mobile header > svg {
   width: 35px;
   height: 35px;
-  color: #93f1d1;
+  color: #007366;
 }
 #mobile button {
   display: inline-flex;
@@ -474,8 +465,8 @@ input {
 }
 #mobile #identity {
   margin-left: auto;
-  color: #dbf9f1;
-  background: #234c4b;
+  color: #185e55;
+  background: #e0efea;
   width: 44px;
   min-height: 44px;
   padding: 0;
@@ -486,13 +477,11 @@ input {
   flex: none;
 }
 .connect {
-  background: #103838;
-  color: white;
-  padding: 20px 24px 26px;
-  border-radius: 0 0 26px 26px;
+  color: #123b37;
+  padding: 22px 22px 20px;
 }
 #headline {
-  font-size: 25px;
+  font-size: 23px;
   margin: 4px 0 18px;
 }
 #targetLine,
@@ -504,6 +493,7 @@ input {
   gap: 10px;
 }
 #targetLine {
+  border: 1px solid #b2cdc5;
   background: #fff;
   border-radius: 12px;
   padding-right: 4px;
@@ -524,7 +514,7 @@ input {
   border: none;
   flex: 1;
   min-height: 56px;
-  font-size: 18px;
+  font-size: 16px;
   padding-left: 16px;
 }
 #mobile #scan {
@@ -539,10 +529,10 @@ input {
 #keep {
   min-height: 50px;
   font-size: 14px;
-  color: #ddf4ef;
+  color: #42645e;
 }
 #keep input {
-  accent-color: #86e8bf;
+  accent-color: #007366;
   flex: 0 0 19px;
   min-height: 19px;
   width: 19px;
@@ -551,16 +541,16 @@ input {
   padding: 0;
 }
 #mobile #start {
-  color: #0b3c33;
-  background: #8ce9c7;
+  color: white;
+  background: #006c60;
   min-height: 52px;
-  font-size: 17px;
+  font-size: 16px;
 }
 #mobile #start:active {
-  background: #67cbaa;
+  background: #00544b;
 }
 #status {
-  color: #e1f6f2;
+  color: #405e59;
   font-size: 14px;
   margin: 12px 0 0;
 }
@@ -568,11 +558,12 @@ input {
   display: none;
 }
 .listTitle {
-  padding: 18px 22px 0;
+  border-top: 1px solid #d8e5e1;
+  padding: 10px 22px 0;
   justify-content: space-between;
 }
 #center h2 {
-  font-size: 19px;
+  font-size: 17px;
   overflow-wrap: anywhere;
 }
 #mobile #refresh,
@@ -677,12 +668,12 @@ input {
 }
 #center dialog button {
   color: #00695f;
-  background: transparent;
+  background: #e4efec;
+  border: 1px solid #bfd6cf;
   margin-top: 8px;
 }
 #center dialog #saveDirectory,
 #center dialog #login,
-#center dialog #savedCode,
 #center dialog #saveAlias {
   background: #00695f;
   color: white;
@@ -691,9 +682,55 @@ input {
 #center dialog #forget {
   color: #a52c14;
 }
-#codeText {
-  display: block;
-  user-select: text;
-  overflow-wrap: anywhere;
-  font-size: 16px;
+
+#targetLine:focus-within {
+  border-color: #007366;
+  outline: 2px solid #bde3da;
 }
+#targetLine #target:focus {
+  outline: none;
+}
+#center dialog #saveAlias,
+#center dialog #login,
+#center dialog #saveDirectory {
+  border-color: #00695f;
+}
+.dialogActions {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+#center dialog .dialogActions button {
+  margin: 0;
+  padding: 0 8px;
+  font-weight: 600;
+  min-height: 48px;
+}
+#center #device #forget {
+  grid-column: 1/-1;
+  background: #fff4f2;
+  border: 1px solid #efc4bc;
+  color: #9c3428;
+}
+#center dialog .dialogActions button:active {
+  filter: brightness(0.92);
+}
+#device h2 {
+  margin: 0 0 16px;
+}
+#device label {
+  color: #44635f;
+}
+#device #alias {
+  background: white;
+}
+
+#center dialog h2 { font-size: 19px; }
+#directoryOptions summary {
+  font-size: 14px;
+  color: #00695f;
+  padding: 12px 0;
+  border-top: 1px solid #d8e6e2;
+}
+#setupError:empty { display: none; }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Launch from "../Launch.vue";
 import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -15,7 +16,6 @@ import {
   Wifi,
   Power,
   Plus,
-  X,
   Settings2,
   ScanLine,
 } from "lucide-vue-next";
@@ -35,8 +35,7 @@ type Service = {
   rolling: number | null;
   shared: number | null;
   remote: number | null;
-  score: number | null;
-  measured: boolean;
+  reachable: boolean | null;
   checked: string;
 };
 type Phone = {
@@ -111,7 +110,9 @@ const relay = computed(() => {
   )
     return "仅直连";
   const ready = s.services.filter(
-    (x) => x.ready && (s.mode === "auto" || x.id === s.mode),
+    (x) =>
+      x.ready &&
+      ((s.mode === "auto" && x.reachable === true) || s.mode === x.id),
   );
   return ready.length ? "中继备用" : "中继未就绪";
 });
@@ -148,7 +149,7 @@ async function run(op: string, data: object = {}, msg = "已更新") {
     panel.value?.close();
     password.value = "";
     form.value.fields = [];
-    toast(msg);
+    toast(op === "check" ? String(result) : msg);
   } catch (e) {
     toast(String(e));
   } finally {
@@ -237,7 +238,10 @@ function saveService(preview: boolean) {
 function apply() {
   const fn = () => run("mode", { id: strategy.value }, "策略已应用");
   strategy.value === "auto"
-    ? ask("自动测速会定期使用已启用服务的流量。继续？", fn)
+    ? ask(
+        "将定期检测已启用服务，按顺序使用首个可达服务。检测会消耗少量流量，继续？",
+        fn,
+      )
     : fn();
 }
 async function copy(text: string) {
@@ -253,8 +257,19 @@ function gb(n: number | null) {
 }
 </script>
 <template>
+  <Launch />
   <aside>
     <div class="brand"><Mark />PalmBridge</div>
+    <div class="session" :class="{ online: state?.active }" v-if="state">
+      <div class="live" role="status">
+        <LoaderCircle class="spin" v-if="state.busy" /><i v-else />{{
+          state.connection
+        }}
+      </div>
+      <p v-if="state.active">{{ state.active }}</p>
+      <button v-if="state.active" @click="tray('disconnect')">断开连接</button>
+      <small><Wifi />{{ relay }}</small>
+    </div>
     <nav>
       <button
         v-for="(p, i) in pages"
@@ -268,16 +283,6 @@ function gb(n: number | null) {
         <component :is="p.icon" />{{ p.name }}
       </button>
     </nav>
-    <div class="bottom" v-if="state">
-      <div class="live">
-        <LoaderCircle class="spin" v-if="state.busy" /><i v-else />{{
-          state.connection
-        }}
-      </div>
-      <p v-if="state.active">{{ state.active }}</p>
-      <button v-if="state.active" @click="tray('disconnect')">断开连接</button>
-      <small><Wifi />{{ relay }}</small>
-    </div>
     <button class="exit" @click="tray('quit')"><Power />退出程序</button>
   </aside>
   <main v-if="state" :key="tab">
@@ -387,7 +392,7 @@ function gb(n: number | null) {
       <div class="bar">
         <select aria-label="选择连接策略" v-model="strategy">
           <option value="off">仅直连</option>
-          <option value="auto">自动测速选择</option>
+          <option value="auto">自动选择可达服务</option>
           <option v-for="p in state.services" :key="p.id" :value="p.id">
             直连优先 · {{ p.name }} 备用
           </option></select
@@ -413,7 +418,11 @@ function gb(n: number | null) {
       </div>
       <div v-for="p in state.services" :key="p.id" class="provider">
         <div class="bar">
-          <b>{{ p.name }}</b><button
+          <b>{{ p.name }}</b>
+          <button class="check" :disabled="pending || !p.enabled || (state.mode !== 'auto' && state.mode !== p.id)"
+            :title="!p.enabled ? '请先启用服务' : state.mode !== 'auto' && state.mode !== p.id ? '请在连接策略中选用该服务' : ''"
+            @click="ask('检测 ' + p.name + ' 会消耗少量流量，继续？', () => run('check', { id: p.id }))">检测连通性</button>
+          <button
             @click="
               selected = p.id;
               edit('服务配置');
@@ -422,14 +431,21 @@ function gb(n: number | null) {
             <Settings2 />配置
           </button>
         </div>
-        <p>
-          {{ p.note
-          }}{{
-            p.measured
-              ? p.score == null
-                ? " · 测速失败"
-                : " · " + p.score + " ms"
-              : ""
+        <p>{{ p.note }}</p>
+        <p
+          v-if="p.enabled"
+          class="reach"
+          :class="{
+            failed: p.reachable === false,
+            success: p.reachable === true,
+          }"
+        >
+          {{
+            p.reachable === null
+              ? "尚未检测"
+              : p.reachable
+                ? "可达"
+                : "未能连通"
           }}
         </p>
         <div class="metrics" v-if="p.monitor && p.configured">
@@ -451,16 +467,6 @@ function gb(n: number | null) {
           用量监控已关闭，请自行核对流量费用。
         </p>
       </div>
-      <button
-        @click="
-          ask('测速会消耗中继流量，继续？', () =>
-            run('measure', {}, '测速完成'),
-          )
-        "
-        :disabled="pending || relay === '仅直连'"
-      >
-        测试已选服务
-      </button>
       <details>
         <summary>共享额度授权信息</summary>
         <p>电脑内部标识</p>
@@ -486,14 +492,6 @@ function gb(n: number | null) {
     <form @submit.prevent="save" v-if="state">
       <div class="bar">
         <h2>{{ section }}</h2>
-        <button
-          type="button"
-          class="plain"
-          aria-label="关闭"
-          @click="panel?.close()"
-        >
-          <X />
-        </button>
       </div>
       <template v-if="section === '本机设置'">
         <label
@@ -580,38 +578,41 @@ function gb(n: number | null) {
           {{
             selected === "cloud"
               ? "共享预留上限 300 GB，账户 TURN 达 500 GB 时停用。需目录授权，无法保证零费用。"
-              : "外部中继与测速可能产生费用，请关注流量消耗。"
+              : "外部中继与连通检测可能产生费用，请关注流量消耗。"
           }}
         </p>
-        <button
-          type="button"
-          v-if="selected === 'cloud'"
-          @click="saveService(true)"
-        >
-          保存并核对用量
-        </button>
-        <button
-          type="button"
-          v-if="selected !== 'new'"
-          class="danger"
-          @click="
-            ask('删除该服务的凭据？将保留用量记录。', () =>
-              run('remove', { id: selected }),
-            )
-          "
-        >
-          删除配置
-        </button>
+        <div class="service-tools" v-if="selected !== 'new'">
+          <button
+            type="button"
+            v-if="selected === 'cloud'"
+            @click="saveService(true)"
+          >
+            保存并核对用量
+          </button>
+          <button
+            type="button"
+            v-if="selected !== 'new'"
+            class="danger"
+            @click="
+              ask('删除该服务的凭据？将保留用量记录。', () =>
+                run('remove', { id: selected }),
+              )
+            "
+          >
+            删除配置
+          </button>
+        </div>
       </template>
       <p role="status">{{ notice }}</p>
-      <button class="primary" :disabled="pending">
-        {{ pending ? "处理中…" : "保存" }}
-      </button>
+      <div class="actions">
+        <button type="button" @click="panel?.close()">关闭</button>
+        <button class="primary" :disabled="pending">{{ pending ? "处理中…" : "保存" }}</button>
+      </div>
     </form>
   </dialog>
   <dialog ref="confirmBox">
     <h3>{{ question }}</h3>
-    <div class="bar">
+    <div class="actions">
       <button autofocus @click="confirmBox?.close()">取消</button
       ><button
         class="primary"

@@ -9,8 +9,8 @@
     "windows": [
       {
         "title": "PalmBridge",
-        "width": 980,
-        "height": 710,
+        "width": 784,
+        "height": 568,
         "minWidth": 760,
         "minHeight": 560,
         "center": true

@@ -477,10 +477,10 @@ class DesktopWindow(QWidget):
             button("保存服务", self.save_service, True),
             self.preview,
             button(
-                "测速",
+                "连通检测",
                 lambda: self.confirm(
-                    "测速会使用已选中继并消耗流量，继续？",
-                    lambda: self.run(self.measure()),
+                    "连通检测会使用已选中继并消耗流量，继续？",
+                    lambda: self.run(self.check_relay()),
                 ),
             ),
             button("移除", self.remove),
@@ -497,7 +497,7 @@ class DesktopWindow(QWidget):
         self.service.clear()
         self.strategy.clear()
         self.strategy.addItem("仅直连", "off")
-        self.strategy.addItem("自动测速选择", "auto")
+        self.strategy.addItem("自动选择可达服务", "auto")
         for k, name in self.pool.settings["names"].items():
             self.service.addItem(name, k)
             self.strategy.addItem(name, k)
@@ -535,7 +535,7 @@ class DesktopWindow(QWidget):
         self.warning.setText(
             "同账户共享 300 GB，账户 TURN 到 500 GB 停用。需目录授权，无法保证账单零费用。"
             if cloud
-            else "外部中继和测速可能产生费用。关闭统计后无法监控用量，请自行检查服务商账单。"
+            else "外部中继和连通检测可能产生费用。关闭统计后无法监控用量，请自行检查服务商账单。"
         )
 
     def strategy_change(self):
@@ -546,7 +546,7 @@ class DesktopWindow(QWidget):
             self.notice.setText("已应用策略 · 新连接生效")
 
         if mode == "auto":
-            self.confirm("自动选择会定期测速全部已启用服务并消耗流量。继续？", change)
+            self.confirm("自动选择会定期连通检测全部已启用服务并消耗流量。继续？", change)
         else:
             change()
 
@@ -605,10 +605,10 @@ class DesktopWindow(QWidget):
 
         self.confirm("删除该服务凭据？已记录用量保留。", apply)
 
-    async def measure(self):
+    async def check_relay(self):
         self.notice.setText("正在测试已选服务…")
         await self.pool.refresh(True)
-        self.notice.setText("测速完成 · 未启用或未选用的服务不会参与测速")
+        self.notice.setText("连通检测完成 · 未启用或未选用的服务不会参与连通检测")
 
     def tick(self):
         d = self.devices
@@ -679,10 +679,8 @@ class DesktopWindow(QWidget):
                 info.append(f"账户 TURN {p.remote / GB:.3f} GB · {p.checked} 核对")
             if p.shared is not None:
                 info.append(f"共享已预留 {p.shared / GB:.3f} / 300 GB")
-            if p.measured:
-                info.append(
-                    f"测速 {p.score} ms" if p.score is not None else "测速未通过"
-                )
+            if p.reachable is not None and p.current():
+                info.append("可达" if p.reachable else "未能连通")
             self.meter.setText("\n".join(info))
 
     def refresh_phones(self):

@@ -87,8 +87,7 @@ function home(message) {
   renderDevices();
   if (!busy) refreshDevices();
   $("device").close();
-  $("wake").hidden = $("forget").hidden = !token || busy;
-  $("macForm").hidden = true;
+  $("forget").hidden = !token || busy;
 }
 home();
 initDevices();
@@ -265,20 +264,6 @@ $("forget").onclick = () => {
     home();
   }
 };
-$("wake").onclick = () => {
-  $("mac").value = editing.mac || "";
-  $("macForm").hidden = false;
-};
-$("macForm").onsubmit = (e) => {
-  e.preventDefault();
-  editing.mac = $("mac").value.trim();
-  persist();
-  home(
-    LocalNetwork.send(editing.mac)
-      ? "已发送唤醒包，请稍后连接。"
-      : "请检查网卡地址和网络。",
-  );
-};
 async function begin(saved = null, id = null, password = null) {
   if (busy) return end("已取消");
   token = saved;
@@ -298,18 +283,31 @@ async function begin(saved = null, id = null, password = null) {
     $("home").hidden = true;
     $("scanner").hidden = false;
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment" },
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
     });
     if (g !== generation) return stream.getTracks().forEach((t) => t.stop());
     const track = stream.getVideoTracks()[0];
-    if (track.getCapabilities?.().torch) {
+    const caps = track.getCapabilities?.();
+    const focus = caps?.focusMode?.includes("continuous")
+      ? { focusMode: "continuous" } : {};
+    if (focus.focusMode) {
+      try {
+        await track.applyConstraints({ advanced: [focus] });
+      } catch { /* Keep the camera's native autofocus. */ }
+      if (g !== generation) return stream.getTracks().forEach((t) => t.stop());
+    }
+    if (caps?.torch) {
       const light = $("torch");
       let on = false;
       light.hidden = false;
       light.textContent = "打开手电筒";
       light.onclick = async () => {
         try {
-          await track.applyConstraints({ advanced: [{ torch: !on }] });
+          await track.applyConstraints({ advanced: [focus, { torch: !on }] });
           on = !on;
           light.textContent = on ? "关闭手电筒" : "打开手电筒";
         } catch {
@@ -322,10 +320,17 @@ async function begin(saved = null, id = null, password = null) {
     await camera.play();
     const canvas = document.createElement("canvas"),
       ctx = canvas.getContext("2d", { willReadFrequently: true });
-    const w = (canvas.width = camera.videoWidth),
-      h = (canvas.height = camera.videoHeight);
     while (g === generation) {
-      ctx.drawImage(camera, 0, 0);
+      // Decode the centre at sensor resolution without processing the entire HD frame.
+      const size = Math.min(camera.videoWidth, camera.videoHeight);
+      const w = Math.min(size, 960), h = w;
+      if (!w) {
+        await new Promise((r) => setTimeout(r, 120));
+        continue;
+      }
+      if (canvas.width !== w) canvas.width = canvas.height = w;
+      ctx.drawImage(camera, (camera.videoWidth - size) / 2,
+        (camera.videoHeight - size) / 2, size, size, 0, 0, w, h);
       const qr = jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
       if (qr) {
         const t = JSON.parse(qr.data);
@@ -497,6 +502,7 @@ async function connect(t, g) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const body = JSON.stringify({
       ...fields,
+      ...(fields.type === "offer" ? { model: book.me.label || window.Vault?.model?.() || "Android" } : {}),
       ...(fields.type === "offer" && !token
         ? {
             phone: { uid: book.me.uid, name: book.me.name },

@@ -106,7 +106,7 @@ async def run():
                     await page.route("https://palm.invalid/**", assets)
                     await page.route(URL + "/**", api)
                     await page.add_init_script(
-                        "window.Vault={read:()=>'{}',write:()=>true}"
+                        "window.Vault={model:()=>'Test Phone',read:()=>'{}',write:()=>true}"
                     )
                     await page.goto("https://palm.invalid/index.html")
                     assert not await page.locator("dialog[open]").count()
@@ -114,6 +114,8 @@ async def run():
                 await login(phones[0], "A")
                 await login(phones[1], "A", True)
                 assert hubs[0].owner["uid"].startswith("local-")
+                assert hubs[0].owner["name"].startswith("Test Phone · ")
+                first_uid = hubs[0].owner["uid"]
                 await leave(phones[0], hubs[0])
                 for i, j in [(1, 0), (0, 1), (1, 1)]:
                     await login(phones[i], "AB"[j])
@@ -123,10 +125,16 @@ async def run():
                     assert await page.locator("#computerList strong").count() == 2
                 print("Four independent pairings and busy rejection passed")
                 page = phones[0]
+                await page.click("#identity")
+                await page.fill("#phoneLabel", "  随身手机  ")
+                await page.click("#saveDirectory")
                 await page.route(URL + "/**", lambda route: route.abort())
                 result = await page.evaluate("directory('status',{ids:book.list.map(p=>p.uid)})")
                 assert len(result["devices"]) == 2
                 await login(page, "A")
+                assert hubs[0].owner["uid"] == first_uid
+                assert hubs[0].owner["name"] == "随身手机 · " + first_uid[-6:]
+                assert hubs[0].devices.data["phones"][first_uid]["name"] == hubs[0].owner["name"]
                 await leave(page, hubs[0])
                 print("Offline directory fallback passed")
                 await browser.close()

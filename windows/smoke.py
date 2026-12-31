@@ -141,7 +141,12 @@ async def run():
             await page.click("#leave")
             assert not await page.evaluate("window.isLandscape")
             await page.click("#computerList button:last-child")
-            assert await page.locator("#wake").is_visible()
+            assert not await page.locator("#wake, #macForm").count()
+            for selector in ("#saveAlias", "#forget", "#done"):
+                assert await page.locator(selector).is_visible()
+                assert await page.locator(selector).evaluate(
+                    "b => getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)'"
+                )
             await page.click("#done")
             await asyncio.sleep(1)
             started = asyncio.get_running_loop().time()

@@ -73,8 +73,7 @@ class Engine:
                     remote=p.remote / GB if p.remote is not None else None,
                     checked=p.checked,
                     shared=p.shared / GB if p.shared is not None else None,
-                    score=p.score,
-                    measured=bool(p.measured),
+                    reachable=p.reachable if p.current() else None,
                 )
             )
         return dict(
@@ -149,8 +148,14 @@ class Engine:
             pool.choose(key)
         elif op == "remove" and key in pool.items:
             pool.remove(key)
-        elif op == "measure":
-            await pool.refresh(True)
+        elif op == "check":
+            if key not in pool.items or pool.settings["mode"] not in ("auto", key):
+                raise ValueError("请先在连接策略中选用该服务")
+            await pool.refresh(True, target=key)
+            provider = pool.items[key]
+            if not provider.current() or provider.reachable is None:
+                raise ValueError("服务尚未就绪，请检查配置及额度")
+            return "服务可达" if provider.reachable else "未能连通"
         elif op == "service" and (key in pool.items or key == "new"):
             cloud = key == "cloud"
             mode = "cloud" if cloud else "manual"
@@ -228,7 +233,7 @@ async def run(root, demo=False):
             except Exception as exc:
                 message = "操作失败，请检查网络、权限及配置"
                 if isinstance(exc, ValueError) and str(exc).startswith(
-                    ("密码长度", "已登记", "请填写", "ID ")
+                    ("密码长度", "已登记", "请填写", "请先启用", "ID ")
                 ):
                     message = str(exc)[:100]
                 reply = {"error": message}

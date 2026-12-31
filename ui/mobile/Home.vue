@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Launch from "../Launch.vue";
 import { ref } from "vue";
 import {
   Settings2,
@@ -18,6 +19,7 @@ function open(uid: string, manage = false) {
 }
 </script>
 <template>
+  <Launch />
   <header>
     <Mark />PalmBridge<button
       id="identity"

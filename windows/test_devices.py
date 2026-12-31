@@ -66,13 +66,20 @@ class TestDevices(unittest.IsolatedAsyncioTestCase):
         a = p.put(None, "A", cfg)
         b = p.put(None, "B", dict(cfg, monitor=False))
         p.choose("auto")
-        with patch("providers.probe", side_effect=[80, 20]):
+        with patch("providers.probe", side_effect=[False, True]):
             await p.refresh()
         self.assertTrue(p.current())
         self.assertIs(p.selected, p.items[b])
+        with patch("providers.probe", return_value=True) as check:
+            await p.refresh(True, target=b)
+            check.assert_awaited_once_with(p.items[b])
+        self.assertIs(p.items[a].reachable, False)
         self.assertTrue(p.selected.charge(p.selected.epoch, 400))
         self.assertEqual(p.selected.ledger.month, 0)
-        p.selected.score = None
+        with patch("providers.probe", return_value=True):
+            await p.refresh(True)
+        self.assertIs(p.current(), p.items[a].server)
+        p.items[b].reachable = False
         self.assertIs(p.current(), p.items[a].server)
         p.choose(a)
         p.items[a].stop("failed")
@@ -98,7 +105,7 @@ class TestDevices(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             asyncio.get_running_loop(), "getaddrinfo", side_effect=TimeoutError()
         ):
-            self.assertIsNone(await probe(self.pool.items[key]))
+            self.assertFalse(await probe(self.pool.items[key]))
 
     async def test_shared_meter(self):
         p = self.pool.items["cloud"]

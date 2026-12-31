@@ -11,13 +11,21 @@
       content="default-src 'self'; connect-src https: wss://broker.emqx.io:8084; style-src 'self' 'unsafe-inline'; worker-src blob:"
     />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="vue/home.css" />
   </head>
   <body>
     <main id="home">
       <section id="center">
         <div id="mobile"></div>
         <dialog id="setup">
-          <h2>目录设置</h2>
+          <h2>本机设置</h2>
+          <label>手机名称
+            <input id="phoneLabel" maxlength="32" autocomplete="off"
+              placeholder="留空使用手机型号" />
+          </label>
+          <p>下次连接时，电脑会显示这个名称。</p>
+          <details id="directoryOptions">
+          <summary>高级设置 · 设备目录</summary>
           <label
             >自定义目录地址（可选）<input
               id="endpoint"
@@ -25,9 +33,12 @@
               placeholder="留空使用内置目录"
           /></label>
           <p>仅用于按电脑 ID 连接和查询状态。扫码与已配对连接无需填写。</p>
+          </details>
           <p id="setupError" role="alert"></p>
-          <button id="saveDirectory">保存</button
-          ><button id="dismissSetup">关闭</button>
+          <div class="dialogActions">
+            <button id="dismissSetup">关闭</button>
+            <button id="saveDirectory">保存</button>
+          </div>
         </dialog>
         <dialog id="passwordBox">
           <h2 id="passwordTitle">输入访问密码</h2>
@@ -37,8 +48,11 @@
             maxlength="256"
             placeholder="电脑的固定密码"
             aria-label="固定密码"
-          /><button id="login">连接</button
-          ><button id="cancelLogin">取消</button>
+          />
+          <div class="dialogActions">
+            <button id="cancelLogin">取消</button>
+            <button id="login">连接</button>
+          </div>
         </dialog>
         <dialog id="device">
           <h2 id="deviceName">设备设置</h2>
@@ -48,16 +62,11 @@
               maxlength="64"
               placeholder="例如，宿舍电脑"
           /></label>
-          <button id="saveAlias">保存备注</button>
-          <p>局域网唤醒需要电脑支持网络唤醒，且手机与电脑在同一局域网。</p>
-          <div class="secondary">
-            <button id="wake" hidden>局域网唤醒</button
-            ><button id="forget" hidden>忘记设备</button>
+          <div class="dialogActions">
+            <button id="done">取消</button>
+            <button id="saveAlias">保存备注</button>
+            <button id="forget" hidden>忘记设备</button>
           </div>
-          <form hidden id="macForm">
-            <input id="mac" placeholder="网卡 MAC 地址" /><button>发送</button>
-          </form>
-          <button id="done">完成</button>
         </dialog>
       </section>
     </main>

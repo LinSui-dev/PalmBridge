@@ -29,8 +29,13 @@ class Managed(Guard):
         self.day = None
         self.shared = None
         self.refill = None
-        self.score = None
-        self.measured = 0
+        self.reachable = None
+        self.checked_at = 0
+
+    def stop(self, reason):
+        super().stop(reason)
+        self.reachable = None
+        self.checked_at = 0
 
     @property
     def manual(self):
@@ -49,8 +54,8 @@ class Managed(Guard):
     def save(self, settings, preview=False):
         super().save(settings, preview)
         self.available = 0
-        self.shared = self.score = None
-        self.measured = 0
+        self.shared = self.reachable = None
+        self.checked_at = 0
 
     def current(self):
         if not self.monitored:
@@ -142,10 +147,10 @@ class Managed(Guard):
             self.note = "Cloudflare 已就绪"
 
 
-async def probe(provider):
+async def probe(provider) -> bool:
     server = provider.current()
     if not server:
-        return None
+        return False
     uri = parse_stun_turn_uri(server.urls)
     scope = ACTIVE.set((provider, provider.epoch))
     transport = None
@@ -167,13 +172,18 @@ async def probe(provider):
             class Receiver(asyncio.DatagramProtocol):
                 def datagram_received(self, data, addr):
                     if (
-                        addr == target
-                        and data[8:20] == msg.transaction_id
-                        and not response.done()
+                        addr != target
+                        or response.done()
+                        or data[8:20] != msg.transaction_id
                     ):
-                        response.set_result(time.monotonic())
+                        return
+                    try:
+                        reply = stun.parse_message(data)
+                    except ValueError:
+                        return
+                    if reply.message_method == stun.Method.BINDING:
+                        response.set_result(reply.message_class == stun.Class.RESPONSE)
 
-            start = time.monotonic()
             transport, _ = await turn.create_turn_endpoint(
                 Receiver,
                 (uri["host"], uri["port"]),
@@ -184,9 +194,9 @@ async def probe(provider):
                 transport=uri["transport"],
             )
             transport.sendto(bytes(msg), target)
-            return round(((await response) - start) * 1000)
+            return await response
     except Exception:
-        return None
+        return False
     finally:
         if transport:
             transport.close()
@@ -247,10 +257,10 @@ class Pool:
     def current(self):
         mode = self.settings["mode"]
         if mode == "auto":
-            available = [
-                p for p in self.items.values() if p.score is not None and p.current()
-            ]
-            self.selected = min(available, key=lambda p: p.score, default=None)
+            self.selected = next(
+                (p for p in self.items.values() if p.reachable is True and p.current()),
+                None,
+            )
         else:
             self.selected = self.items.get(mode)
         return self.selected.current() if self.selected else None
@@ -260,15 +270,17 @@ class Pool:
         epoch = p.epoch
         result = await probe(p)
         if p.epoch == epoch:
-            p.score = result
-            p.measured = time.monotonic()
+            p.reachable = result
+            p.checked_at = time.monotonic()
         return result
 
-    async def refresh(self, force=False):
+    async def refresh(self, force=False, target=None):
         async with self.testing:
             mode = self.settings["mode"]
 
             async def one(key, p):
+                if target is not None and (key != target or mode not in ("auto", key)):
+                    return
                 if mode not in ("auto", key) and not p.preview:
                     return
                 await p.refresh()
@@ -279,7 +291,10 @@ class Pool:
                         force
                         or (
                             mode == "auto"
-                            and (not p.measured or time.monotonic() - p.measured > 300)
+                            and (
+                                not p.checked_at
+                                or time.monotonic() - p.checked_at > 300
+                            )
                         )
                     )
                 ):
