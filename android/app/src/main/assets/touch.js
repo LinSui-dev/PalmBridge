@@ -151,6 +151,15 @@ $("more").onclick = () => {
   $("extras").hidden = !$("extras").hidden;
   $("editor").hidden = true;
 };
+function syncKeyboard() {
+  const shown = !$("editor").hidden;
+  $("keyboard").classList.toggle("active", shown);
+  $("keyboard").setAttribute("aria-pressed", String(shown));
+}
+new MutationObserver(syncKeyboard).observe($("editor"), {
+  attributeFilter: ["hidden"],
+});
+syncKeyboard();
 $("keyboard").onclick = () => {
   $("extras").hidden = true;
   $("editor").hidden = !$("editor").hidden;
