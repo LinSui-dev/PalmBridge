@@ -132,7 +132,7 @@ class Devices:
                 body,
                 {
                     "Content-Type": "application/json",
-                    "User-Agent": "PalmBridge/1.3 (Windows)",
+                    "User-Agent": "PalmBridge/2.0 (Windows)",
                 },
             )
             try:
