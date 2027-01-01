@@ -36,6 +36,39 @@ def unpack(token, payload):
     return json.loads(aes.decrypt(raw[:12], raw[12:], None))
 
 
+def split_mdns(sdp):
+    """Keep credentials and numeric candidates in SDP. Defer only local names."""
+    kept, delayed = [], []
+    index, mid, complete = -1, None, False
+    for line in sdp.splitlines():
+        if line.startswith("m="):
+            index += 1
+            mid = None
+        if line.startswith("a=mid:"):
+            mid = line[6:]
+        if line == "a=end-of-candidates":
+            complete = True
+            continue
+        if line.startswith("a=candidate:") and index >= 0:
+            c = candidate_from_sdp(line[12:])
+            if c.ip.lower().endswith(".local"):
+                c.sdpMLineIndex, c.sdpMid = index, mid
+                delayed.append(c)
+                continue
+        kept.append(line)
+    if not delayed or len(delayed) > 64:
+        return sdp, []
+    if complete:
+        delayed.append(None)
+    return "\r\n".join(kept) + "\r\n", delayed
+
+
+async def add_batch(pc, candidates):
+    await asyncio.gather(*(pc.addIceCandidate(c) for c in candidates if c is not None))
+    if None in candidates:
+        await pc.addIceCandidate(None)
+
+
 class Session:
     def __init__(self, token, paired, ui, track, control, save, guard=None):
         self.attempt = 0
@@ -216,6 +249,8 @@ class Session:
         self.remote_ready = False
         self.ready_pc = None
         self.ui("正在重新连接" if self.attempt else "正在连接手机")
+        answering = time.monotonic()
+        stages = {}
         authorized = self.paired
         replacement = fresh()
         if hasattr(self, "devices"):
@@ -262,6 +297,10 @@ class Session:
                             self.paired = authorized = True
                             dc.send('["saved"]')
                         return
+                    if event == ["perf-v1"]:
+                        dc.send(json.dumps(["perf-v1", {**stages, **getattr(
+                            getattr(track, "quality", None), "timings", {})}]))
+                        return
                     if event[0] == "quality" and len(event) == 3:
                         track.quality.feedback(event[1], event[2])
                         return
@@ -288,14 +327,34 @@ class Session:
                     self.ui("输入失败，请检查窗口权限")
 
         try:
-            await pc.setRemoteDescription(RTCSessionDescription(data["sdp"], "offer"))
+            sdp, delayed = data["sdp"], []
+            if data.get("parallelIce") is True:
+                sdp, delayed = split_mdns(sdp)
+            await pc.setRemoteDescription(RTCSessionDescription(sdp, "offer"))
+            stages["remote"] = round((time.monotonic()-answering)*1000)
             if self.pc is not pc:
                 return
-            self.remote_ready = True
-            # Resolve mDNS candidates concurrently instead of blocking the answer on each interface.
-            if self.pending:
-                await asyncio.gather(*(pc.addIceCandidate(c) for c in self.pending))
-            self.pending.clear()
+            if data.get("parallelIce") is True:
+                async def resolve():
+                    batch = delayed
+                    try:
+                        while self.pc is pc and (batch or self.pending):
+                            batch.extend(self.pending)
+                            self.pending.clear()
+                            await add_batch(pc, batch)
+                            batch = []
+                    except Exception:
+                        if self.pc is pc:
+                            await self.drop(pc)
+                    if self.pc is pc:
+                        self.remote_ready = True
+                        stages["resolved"] = round((time.monotonic()-answering)*1000)
+                self.loop.create_task(resolve())
+            else:
+                self.remote_ready = True
+                if self.pending:
+                    await add_batch(pc, self.pending)
+                self.pending.clear()
             track = self.track()
             pc.addTrack(track)
             codecs = RTCRtpSender.getCapabilities("video").codecs
@@ -303,11 +362,14 @@ class Session:
             for transceiver in pc.getTransceivers():
                 if transceiver.kind == "video":
                     transceiver.setCodecPreferences(codecs)
+            gathering = time.monotonic()
+            stages["prepare"] = round((gathering-answering)*1000)
             scope = ACTIVE.set(lease)
             try:
                 await pc.setLocalDescription(await pc.createAnswer())
             finally:
                 ACTIVE.reset(scope)
+            stages["answer"] = round((time.monotonic()-gathering)*1000)
             if " typ relay" in pc.localDescription.sdp:
                 relay_state = "ready"
             if self.pc is pc and not self.closed:

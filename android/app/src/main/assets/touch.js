@@ -90,12 +90,11 @@ function layout() {
   h = video.videoHeight * scale;
   x = w <= width ? (width - w) / 2 : clamp(x, width - w, 0);
   y = h <= height ? (height - h) / 2 : clamp(y, height - h, 0);
-  Object.assign(video.style, {
-    width: w + "px",
-    height: h + "px",
-    left: x + "px",
-    top: y + "px",
-  });
+  const style = video.style;
+  if (style.width !== w + "px") style.width = w + "px";
+  if (style.height !== h + "px") style.height = h + "px";
+  if (style.left !== x + "px") style.left = x + "px";
+  if (style.top !== y + "px") style.top = y + "px";
   drawPointer();
 }
 function fit() {

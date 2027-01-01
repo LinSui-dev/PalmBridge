@@ -2,16 +2,24 @@
 
 用 Android 手机远程控制 Windows 10 / 11 电脑。竖屏扫码或输入电脑 ID，连接后自动横屏。手机支持 Android 8 及以上版本。
 
-**[下载 Qt 正式版 v2.0.0](https://github.com/LinSui-dev/PalmBridge/releases/tag/v2.0.0)** · [快速开始](#快速开始) · [手机操作指南](docs/手机端操作指南.md) · [构建开发版](#从源码构建) · [MIT](LICENSE)
+**[下载 v2.1.0-beta.1 预发布版](https://github.com/LinSui-dev/PalmBridge/releases/tag/v2.1.0-beta.1)** · **[下载 Qt 正式版 v2.0.0](https://github.com/LinSui-dev/PalmBridge/releases/tag/v2.0.0)** · [快速开始](#快速开始) · [手机操作指南](docs/手机端操作指南.md) · [构建开发版](#从源码构建) · [MIT](LICENSE)
 
 ## 版本选择
 
 | 版本 | 适用场景 |
 | --- | --- |
 | [main · v2.0.0](https://github.com/LinSui-dev/PalmBridge/tree/v2.0.0) | 直接安装。Windows 使用 Qt，Release 提供 Windows 压缩包和 Android APK。 |
-| dev · 2.1.0 开发版 | 体验新版界面。Windows 使用 Tauri 2、Vue 3 和 TypeScript，远控引擎独立运行。Android 首页使用 Vue。请从源码构建两端。 |
+| dev · v2.1.0-beta.1 | 体验新版界面。Windows 使用 Tauri 2、Vue 3 和 TypeScript，远控引擎独立运行。Android 首页使用 Vue。请配套下载同一版本的 ZIP 和 APK。 |
 
-### 开发版变化
+### v2.1.0-beta.1 更新
+
+- **连接**。本次预发布 APK 开启信令预连接、候选提前发送和本地地址并行解析实验。换网时先检查现有会话，尽量避免重复断开。
+- **操作和画质**。减少积压的鼠标移动，缩短拥塞反馈间隔，修复静止画面在拥塞缓解后可能漏掉的高清刷新。
+- **验证范围**。在含无响应本地地址的合成实验中，30 组建连测试的中位时间从 1,243 ms 降到 235 ms。该实验不含公网信令，不能预测实际跨网耗时。真实 TURN、移动网络及文字清晰度仍待验证。详见[测试报告](openspec/changes/plan-session-performance/results.md)。
+
+**安装提示**。Windows 请从托盘退出旧版，解压完整目录再运行 PalmBridge.exe，需 WebView2 Runtime。Android 请先尝试覆盖安装。公开包不带个人目录地址和凭据，第一次连接推荐扫码。通过 ID 连接需要配置双方均可访问的[设备目录](docs/多设备配置.md)。建议在电脑旁完成升级，保留原配置和账本。
+
+### 新版界面与操作
 
 - 启动动画可点击跳过。电脑端窗口缩小，左侧显示连接状态和手机名称，弹窗底部的操作按钮分列两侧。
 - 在手机首页右上角打开「本机设置」修改手机名称。下次连接时生效，留空使用系统型号。电脑会附加短编号以区分同名手机。修改名称不改变授权。
@@ -22,7 +30,7 @@
 
 **请在电脑旁同时更新两端并重新配对。** 2.0 将单设备配对改为独立授权。旧版授权不会随新版撤销，请从托盘退出旧程序。不要删除电脑上的配置、签名文件和流量账本。
 
-[下载 Windows 压缩包和 Android 安装包](https://github.com/LinSui-dev/PalmBridge/releases/tag/v2.0.0)。公开安装包不含私人目录、TURN 凭据或签名密钥。首次使用推荐扫码。若需要通过电脑 ID 跨网查找设备，请先阅读[目录部署、共享额度与回退](docs/多设备配置.md)。
+[下载 v2.0.0 正式版 Windows 压缩包和 Android 安装包](https://github.com/LinSui-dev/PalmBridge/releases/tag/v2.0.0)。公开安装包不含私人目录、TURN 凭据或签名密钥。首次使用推荐扫码。若需要通过电脑 ID 跨网查找设备，请先阅读[目录部署、共享额度与回退](docs/多设备配置.md)。
 
 ## 2.0 新功能
 
@@ -85,7 +93,7 @@ Pop-Location
 
 电脑端解压 `dist/PalmBridge-时间戳.zip` 并保留完整目录，包含 PalmBridge.exe、WebView2 加载器和 core 目录。退出旧版托盘程序后再启动新版。`PalmBridge.exe --demo` 使用临时配置展示界面，不接受远控。不要在预览模式填入真实凭据。
 
-Windows 构建脚本使用 Tauri 的 Cargo 配置和项目锁文件。安卓 Gradle 构建自动执行 `npm run mobile`。前端模板分别在 `ui/desktop` 和 `ui/mobile`，自建目录请参考[多设备配置](docs/多设备配置.md)。
+Windows 构建脚本使用 Tauri 的 Cargo 配置和项目锁文件。复现预发布 APK 请在 assembleRelease 后添加 `-PperfTrial=true`，省略时关闭实验开关。公开打包前确认 assets/vendor 中不含个人 directory-pin.json。安卓 Gradle 构建自动执行 `npm run mobile`。前端模板分别在 `ui/desktop` 和 `ui/mobile`，自建目录请参考[多设备配置](docs/多设备配置.md)。
 
 手机测试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。使用近期 Android System WebView，最低 Android 8。调试包仅供测试。同一密钥构建的调试包可直接覆盖更新。
 

@@ -144,6 +144,7 @@ public class Main extends Activity {
     }
 
     public class Orientation {
+        @JavascriptInterface public boolean trial() { return BuildConfig.PERF_TRIAL; }
         @JavascriptInterface public void landscape(boolean active) {
             runOnUiThread(() -> {
                 if (android.os.Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController()!=null) {

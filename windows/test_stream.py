@@ -70,6 +70,21 @@ class QualityTest(unittest.TestCase):
             q.feedback("1080p", True)
         self.assertEqual(q.profile(b"b", 3)[0], 1080)
 
+    def test_deferred_refresh(self):
+        q = Quality()
+        for _ in range(2):
+            q.feedback("auto", True)
+        q.profile(b"x", 0)
+        self.assertFalse(q.profile(b"x", 1)[2])
+        q.feedback("auto", False)
+        self.assertFalse(q.profile(b"x", 1.2)[2])
+        self.assertEqual(q.profile(b"x", 2), (1080, 12, True))
+        self.assertFalse(q.profile(b"x", 3)[2])
+        q.feedback("720p", False)
+        self.assertEqual(q.profile(b"x", 4), (720, 12, True))
+        self.assertFalse(q.profile(b"y", 5)[2])
+        self.assertTrue(q.profile(b"y", 6)[2])
+
     def test_encode_resize(self):
         encoder = DesktopEncoder()
         encoder.hardware = False

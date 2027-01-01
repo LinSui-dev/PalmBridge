@@ -3,6 +3,8 @@
 import asyncio
 import base64
 import io
+import time
+import os
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,12 +22,15 @@ class TestDesktop(VideoStreamTrack):
         super().__init__()
         self.quality = Quality()
 
+    bright = False
+
     async def recv(self):
         pts, base = await self.next_timestamp()
         w, h = (1280, 720) if self.quality.mode == "720p" else (1920, 1080)
         frame = av.VideoFrame(w, h, "nv12")
-        for plane, value in zip(frame.planes, (48, 128)):
+        for plane, value in zip(frame.planes, (210 if TestDesktop.bright else 48, 128)):
             plane.update(bytes([value]) * plane.buffer_size)
+        frame.opaque = (0, False, self.quality, time.monotonic())
         frame.pts, frame.time_base = pts, base
         return frame
 
@@ -41,9 +46,17 @@ async def run():
     def record(event):
         if event[0] == "pointer":
             return ["position", 0.5, 0.5, event[-1], 1920, 1080]
+        if event[0] == "left":
+            TestDesktop.bright = not TestDesktop.bright
         events.append(event)
 
-    s = Hub(devices, print, TestDesktop, record, None)
+    local = os.getenv("PB_LOCAL_SIGNAL")
+    if local:
+        from unittest.mock import patch
+        with patch("session.mqtt.Client"):
+            s = Hub(devices, print, TestDesktop, record, None)
+    else:
+        s = Hub(devices, print, TestDesktop, record, None)
     try:
         async with async_playwright() as driver:
             browser = await driver.chromium.launch(channel="msedge")
@@ -69,8 +82,28 @@ async def run():
 
             await page.route("https://palm.invalid/**", serve)
             await page.add_init_script(
-                "window.Vault={read:()=>'{}',write:()=>true};window.LocalNetwork={landscape:flag=>window.isLandscape=flag}"
+                "localStorage.preparePairing=localStorage.coalesceMoves=localStorage.parallelIce=localStorage.fastFeedback=localStorage.earlyOffer="
+                + ("'0'" if os.getenv("PB_BASELINE") else "'1'")
+                + ";localStorage.sessionMetrics='1';window.Vault={read:()=>'{}',write:()=>true};window.LocalNetwork={landscape:flag=>window.isLandscape=flag}"
             )
+            if local:
+                def offer(topic, data):
+                    asyncio.create_task(s.offer(data.encode(), topic))
+
+                def answer(topic, data, **kwargs):
+                    asyncio.create_task(page.evaluate(
+                        "args=>window.deliver(...args)", [topic, data.decode()]))
+
+                s.client.publish.side_effect = answer
+                await page.expose_function("testOffer", offer)
+                await page.route("**/vendor/mqtt.min.js", lambda r: r.fulfill(
+                    content_type="application/javascript", body="""
+                    window.mqtt={connect:()=>({
+                      connected:true,once(){},on(k,fn){if(k==='message')window.deliver=fn},
+                      subscribe(t,o,cb){queueMicrotask(()=>cb(null))},
+                      publish(t,d){window.testOffer(t,d)},end(){}
+                    })};
+                    """))
             await page.goto("https://palm.invalid/index.html")
             assert not await page.locator("dialog[open]").count()
             await asyncio.sleep(2)
@@ -113,6 +146,36 @@ async def run():
             assert await page.evaluate(
                 "!marker.hidden && surface.clientHeight===innerHeight"
             )
+            if os.getenv("PB_PERF") and not events.count(["left"]):
+                times = await page.evaluate("""async () => {
+                  const canvas = document.createElement("canvas");
+                  canvas.width = canvas.height = 1;
+                  const ctx = canvas.getContext("2d", {willReadFrequently:true});
+                  const bright = () => {
+                    ctx.drawImage(screenVideo,0,0,1,1,0,0,1,1);
+                    return ctx.getImageData(0,0,1,1).data[0] > 128;
+                  };
+                  const times = [];
+                  for (let i=0; i<100; i++) {
+                    const old = bright(), start = performance.now();
+                    for (let j=0;j<20;j++) send(["point", j/20, .5, ++serial]);
+                    send(["left"]);
+                    do {
+                      await new Promise((resolve,reject) => {
+                        const timer=setTimeout(()=>reject(Error("frame timeout")),3000);
+                        screenVideo.requestVideoFrameCallback(()=>{clearTimeout(timer);resolve()});
+                      });
+                      if (performance.now()-start>3000) throw Error("no remote change");
+                    } while (bright()===old);
+                    times.push(Math.round(performance.now()-start));
+                  }
+                  return times.sort((a,b)=>a-b);
+                }""")
+                clicks = [i for i,e in enumerate(events) if e == ["left"]]
+                assert len(clicks) == 100
+                assert all(events[i-1][:3] == ["point", .95, .5] for i in clicks)
+                print("synthetic click-to-video ms P50/P95", times[49], times[94])
+                events.clear()
             await page.click("#more")
             for mode, height in (("720p", 720), ("1080p", 1080), ("auto", 1080)):
                 await page.click(f'[data-mode="{mode}"]')
@@ -158,7 +221,12 @@ async def run():
                 "new Promise(r=>screenVideo.requestVideoFrameCallback(()=>r(true)))"
             )
             print("reconnect decoded s", asyncio.get_running_loop().time() - started)
+            await wait_for("trace?.usable != null && trace.host", timeout=8000)
+            print("session metrics", await page.evaluate("trace"))
             await page.evaluate("zoom=2;layout();window.networkChanged()")
+            await asyncio.sleep(1)
+            assert await page.evaluate("attempt===0 && !recovery.open")
+            await page.evaluate("screenVideo.pause();window.networkChanged()")
             await page.locator("#recovery").wait_for(state="visible", timeout=5000)
             assert await page.evaluate(
                 "window.isLandscape && !desk.hidden && !still.hidden && still.width>0 && zoom===2"

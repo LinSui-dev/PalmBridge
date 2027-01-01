@@ -20,7 +20,8 @@ class Quality:
         self.pressure = 0
         self.changed = time.monotonic()
         self.preview = False
-        self.refined = False
+        self.refined = None
+        self.timings = {}
         self.sample = None
 
     def feedback(self, mode, congested):
@@ -44,8 +45,13 @@ class Quality:
             self.mode == "auto" and self.preview and idle < 1.5
         )
         still = idle >= 0.8
-        refresh = still and not self.refined and self.pressure < 4
-        self.refined = still
+        if not still:
+            self.refined = None
+        target = 720 if self.mode == "720p" else 1080
+        refresh = (still and self.refined != target and self.pressure < 4
+                   and (not low or target == 720))
+        if refresh:
+            self.refined = target
         fps = 12 if still else (20 if self.pressure >= 4 else 30)
         return (720 if low else 1080), fps, refresh
 
@@ -70,7 +76,9 @@ class Desktop(VideoStreamTrack):
             self.monitor = next(
                 m for m in self.screen.monitors[1:] if m["left"] == m["top"] == 0
             )
+        started = time.monotonic()
         shot = self.screen.grab(self.monitor)
+        grabbed = time.monotonic()
         width, height = shot.size
         raw = shot.raw
         if not self.local_cursor:
@@ -103,7 +111,10 @@ class Desktop(VideoStreamTrack):
             height=int(height * scale) // 2 * 2,
             format="nv12",
         )
-        frame.opaque = (self.quality.pressure, refresh)
+        converted = time.monotonic()
+        self.quality.timings.update(grab=round((grabbed-started)*1000, 2),
+                                    convert=round((converted-grabbed)*1000, 2))
+        frame.opaque = (self.quality.pressure, refresh, self.quality, converted)
         frame.pts = int(time.monotonic() * 90000)
         frame.time_base = VIDEO_TIME_BASE
         return frame
@@ -173,7 +184,9 @@ class DesktopEncoder(H264Encoder):
         self.changed = time.monotonic()
 
     def encode(self, frame, *, config, force_keyframe=False):
-        pressure, refresh = frame.opaque or (0, False)
+        started = time.monotonic()
+        pressure, refresh, *meta = frame.opaque or (0, False)
+        quality = meta[0] if meta else None
         force_keyframe |= refresh
         ceiling = 6_000_000 if frame.height <= 720 else 12_000_000
         if pressure >= 4:
@@ -191,6 +204,8 @@ class DesktopEncoder(H264Encoder):
             )
             if not self.codec or resize or adjust:
                 self.open_codec(frame, rate)
+                if quality:
+                    quality.timings["opens"] = quality.timings.get("opens", 0) + 1
             frame.pict_type = (
                 av.video.frame.PictureType.I
                 if force_keyframe
@@ -201,10 +216,19 @@ class DesktopEncoder(H264Encoder):
                 raise RuntimeError("encoder queued frame")
         except (av.FFmpegError, ValueError, RuntimeError):
             if not self.hardware:
+                if refresh and quality:
+                    quality.refined = None
                 raise
             self.hardware = False
             self.reset()
             return self.encode(frame, config=config, force_keyframe=True)
+        if quality:
+            if refresh and not encoded:
+                quality.refined = None
+            quality.timings.update(backend="qsv" if self.hardware else "x264",
+                                   queue=round((started-meta[1])*1000, 2),
+                                   encode=round((time.monotonic()-started)*1000, 2),
+                                   frameBytes=len(encoded), rate=self.rate)
         return self._packetize(
             self._split_bitstream(encoded), max_payload_size=config.max_payload_size
         ), convert_timebase(frame.pts, frame.time_base, VIDEO_TIME_BASE)

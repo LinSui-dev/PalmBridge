@@ -18,8 +18,8 @@ function discardStandby() {
   standby = null;
   old?.end(true);
 }
-function prepareSignal() {
-  if (!book.list.length || busy || standby || document.hidden) return;
+function prepareSignal(explicit = false) {
+  if (standby || document.hidden || (busy ? !explicit : !book.list.length)) return;
   const client = (standby = mqtt.connect(SIGNAL, {
     reconnectPeriod: 0,
     connectTimeout: 9000,
@@ -76,7 +76,7 @@ function home(message) {
     $("retryStatus").textContent = message;
     return;
   }
-  if (!book.list.length) discardStandby();
+  if (!book.list.length && !busy) discardStandby();
   else if (!busy) prepareSignal();
   window.LocalNetwork?.landscape(false);
   $("scanner").hidden = true;
@@ -151,10 +151,31 @@ for (const b of $("quality").children)
   b.onclick = () => chooseQuality(b.dataset.mode);
 chooseQuality(mode);
 
+// Opt-in in the local test harness. Never retain addresses, SDP or inputs.
+const samples = [];
+const trial = window.LocalNetwork?.trial?.() === true;
+const experiment = name => (localStorage.getItem(name) ?? (trial ? "1" : "0")) === "1";
+const pointBudget = experiment("coalesceMoves") ? 0 : 256;
+let trace, startedAt, probeAt, waitingRetry;
+function mark(stage) {
+  if (trace && !(stage in trace)) trace[stage] = Math.round(performance.now() - startedAt);
+}
+function selectedPath(stats) {
+  for (const t of stats.values()) {
+    const pair = stats.get(t.selectedCandidatePairId);
+    if (!pair || t.type !== "transport") continue;
+    const types = [pair.localCandidateId, pair.remoteCandidateId]
+      .map(id => stats.get(id)?.candidateType);
+    return types.includes("relay") ? "relay" :
+      types.every(v => ["srflx","host","prflx"].includes(v)) ? "direct" : "unknown";
+  }
+  return "unknown";
+}
 function watchVideo(p, g) {
   let prev,
     lastFrame = performance.now(),
-    sampling = false;
+    sampling = false, slowSince = null, feedbackAt = performance.now();
+  const fast = experiment("fastFeedback");
   statsTimer = setInterval(async () => {
     if (document.hidden) {
       lastFrame = performance.now();
@@ -166,8 +187,21 @@ function watchVideo(p, g) {
     try {
       const stats = await p.getStats();
       if (g !== generation) return;
+      const now = performance.now();
+      if (trace) {
+        trace.path = selectedPath(stats);
+        if (!probeAt || now - probeAt > 3000) {
+          probeAt = now;
+          send(["perf-v1"]);
+        }
+      }
       stats.forEach((r) => {
         if (r.type !== "inbound-rtp" || r.kind !== "video") return;
+        if (prev && (prev.id !== r.id || r.framesDecoded < prev.framesDecoded ||
+            r.packetsReceived < prev.packetsReceived)) {
+          prev = null;
+          slowSince = null;
+        }
         if (!prev || r.framesDecoded !== prev.framesDecoded)
           lastFrame = performance.now();
         if (prev) {
@@ -180,7 +214,18 @@ function watchVideo(p, g) {
             (lost > 2 && lost > packets * 0.025) ||
             (frames > 0 && buffered / frames > 0.12) ||
             r.jitter > 0.065;
-          send(["quality", mode, slow]);
+          if (trace) {
+            const decoded = r.framesDecoded - prev.framesDecoded;
+            trace.bufferMs = frames > 0 && buffered >= 0 ? 1000 * buffered / frames : null;
+            trace.decodeMs = decoded > 0 && r.totalDecodeTime >= prev.totalDecodeTime ?
+              1000 * (r.totalDecodeTime - prev.totalDecodeTime) / decoded : null;
+            trace.bytes = r.bytesReceived;
+          }
+          slowSince = slow ? (slowSince ?? now) : null;
+          if (!fast || (slow ? now - slowSince >= 450 : now - feedbackAt >= 1400)) {
+            send(["quality", mode, slow]);
+            feedbackAt = now;
+          }
         }
         prev = r;
       });
@@ -190,25 +235,28 @@ function watchVideo(p, g) {
     } finally {
       sampling = false;
     }
-  }, 1500);
+  }, fast ? 500 : 1500);
 }
-function recover(reason) {
+function recover(reason, immediate = false) {
   if (!connectedOnce || !token) return end(reason);
   if (retries >= 6) return end("自动重连未成功，请检查电脑和网络后重试。");
   freezeView();
   cleanup();
   busy = true;
   const g = generation;
-  const delay = Math.min(8000, 700 * 2 ** retries);
+  const delay = immediate && !retries ? 0 : Math.min(8000, 700 * 2 ** retries);
   retries++;
   home("正在自动重连 · " + retries + "/6");
   function retry() {
     if (g !== generation) return;
     if (document.hidden || navigator.onLine === false) {
       home("等待网络恢复…");
+      waitingRetry = retry;
       retryTimer = setTimeout(retry, 1000);
       return;
     }
+    waitingRetry = null;
+    startedAt = performance.now();
     attempt++;
     connect(token, g).catch(() => {
       if (g === generation) recover("连接中断");
@@ -216,13 +264,25 @@ function recover(reason) {
   }
   retryTimer = setTimeout(retry, delay);
 }
+function resumeRetry() {
+  if (!waitingRetry || document.hidden || navigator.onLine === false) return;
+  clearTimeout(retryTimer);
+  waitingRetry();
+}
+window.addEventListener("online", resumeRetry);
+document.addEventListener("visibilitychange", resumeRetry);
 window.networkChanged = () => {
   discardStandby();
   clearTimeout(networkTimer);
   if (!connectedOnce) return;
   const g = generation;
+  const before = video.getVideoPlaybackQuality?.().totalVideoFrames;
   networkTimer = setTimeout(() => {
-    if (g === generation && pc) recover("网络已切换");
+    if (g !== generation || !pc || !dc || dc.readyState !== "open") return;
+    const frames = video.getVideoPlaybackQuality?.().totalVideoFrames;
+    if (navigator.onLine && pc.connectionState === "connected" &&
+        frames > before && dc.bufferedAmount === 0) return;
+    recover("网络已切换", true);
   }, 650);
 };
 window.addEventListener("offline", window.networkChanged);
@@ -238,6 +298,9 @@ function end(message) {
 function cleanup() {
   clearTimeout(networkTimer);
   clearTimeout(retryTimer);
+  waitingRetry = null;
+  if (trace && trace.usable == null) trace.incomplete = true;
+  trace = null;
   clearTimeout(graceTimer);
   clearInterval(statsTimer);
   pendingPoint = null;
@@ -266,6 +329,7 @@ $("forget").onclick = () => {
 };
 async function begin(saved = null, id = null, password = null) {
   if (busy) return end("已取消");
+  startedAt = performance.now();
   token = saved;
   busy = true;
   flow = crypto.randomUUID();
@@ -273,6 +337,7 @@ async function begin(saved = null, id = null, password = null) {
   const g = ++generation;
   home(token ? "正在连接" : "将镜头对准二维码");
   try {
+    if (!saved && experiment("preparePairing")) prepareSignal(true);
     if (id) {
       home("正在查找电脑…");
       const t = await directory("ticket", { name: id });
@@ -337,6 +402,7 @@ async function begin(saved = null, id = null, password = null) {
         if (!/^[0-9a-f]{32}$/.test(t.room) || atob(t.key).length !== 32)
           throw Error();
         stopCamera();
+        startedAt = performance.now();
         return await connect(t, g);
       }
       await new Promise((r) => setTimeout(r, 180));
@@ -350,6 +416,13 @@ async function begin(saved = null, id = null, password = null) {
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (b) => btoa(String.fromCharCode(...b));
 async function connect(t, g) {
+  if (localStorage.sessionMetrics === "1") {
+    probeAt = 0;
+    trace = { attempt, path: "unknown", warm: !!standby };
+    samples.push(trace);
+    if (samples.length > 24) samples.shift();
+    mark("connect");
+  }
   home(
     connectedOnce ? "正在自动重连 · " + retries + "/6" : "正在联系协调服务…",
   );
@@ -406,6 +479,8 @@ async function connect(t, g) {
     startPointer();
   }
   function ready() {
+    mark("control");
+    if (pictureReady) mark("usable");
     clearTimeout(timeout);
     connectedOnce = true;
     const savedPC = book.list.find((x) => x.uid === token?.uid);
@@ -438,6 +513,13 @@ async function connect(t, g) {
   channel.onmessage = (e) => {
     if (g !== generation) return;
     const [op, v, y, seq, width, height] = JSON.parse(e.data);
+    if (op === "perf-v1" && trace && probeAt) {
+      trace.controlRTT = Math.round(performance.now() - probeAt);
+      trace.host = {};
+      for (const k of ["prepare","answer","remote","resolved","grab","convert","queue","encode","frameBytes","opens","rate"])
+        if (Number.isFinite(v?.[k])) trace.host[k] = v[k];
+      if (["qsv","x264"].includes(v?.backend)) trace.host.backend = v.backend;
+    }
     if (op === "stop") return end("电脑已主动断开");
     if (op === "position") syncPointer(v, y, seq, width, height);
     if (op === "token" && !token) {
@@ -459,9 +541,11 @@ async function connect(t, g) {
       if ("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0;
       if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0;
       video.srcObject = new MediaStream([e.track]);
-      if (recovery.open) {
+      if (recovery.open || trace) {
         const firstFrame = () => {
           if (g !== generation) return;
+          mark("frame");
+          if (trace?.control != null) mark("usable");
           pictureReady = true;
           resumeView();
         };
@@ -502,7 +586,7 @@ async function connect(t, g) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const body = JSON.stringify({
       ...fields,
-      ...(fields.type === "offer" ? { model: book.me.label || window.Vault?.model?.() || "Android" } : {}),
+      ...(fields.type === "offer" ? { parallelIce: experiment("parallelIce") && attempt === 0, model: book.me.label || window.Vault?.model?.() || "Android" } : {}),
       ...(fields.type === "offer" && !token
         ? {
             phone: { uid: book.me.uid, name: book.me.name },
@@ -535,9 +619,12 @@ async function connect(t, g) {
           recover("网络地址发送失败，请重试。");
       });
   }
+  let firstCandidate;
+  const candidateReady = new Promise(resolve => { firstCandidate = resolve; });
   p.onicecandidate = ({ candidate: c }) => {
     if (g !== generation || broker !== client) return;
     if (c && !c.candidate) return;
+    if (c && p.localDescription?.sdp.includes("a=candidate:")) firstCandidate();
     const fields = {
       type: "candidate",
       candidate: c?.candidate ?? null,
@@ -549,7 +636,10 @@ async function connect(t, g) {
   const preparing = p
     .createOffer()
     .then((o) => p.setLocalDescription(o))
-    .then(() => new Promise((resolve) => setTimeout(resolve, 180)))
+    .then(() => {
+      const deadline = new Promise(resolve => setTimeout(resolve, 180));
+      return experiment("earlyOffer") ? Promise.race([candidateReady, deadline]) : deadline;
+    })
     .catch(() => false);
   const subscribe = () =>
     client.subscribe(topic + "answer", { qos: 1 }, async (err) => {
@@ -563,6 +653,7 @@ async function connect(t, g) {
       if (g !== generation) return;
       const sdp = p.localDescription.sdp;
       enqueue({ type: "offer", sdp });
+      mark("offer");
       published = true;
       for (const delay of [1800, 4600, 9500, 16000]) {
         setTimeout(() => {
@@ -601,6 +692,7 @@ async function connect(t, g) {
         res.type === "answer" &&
         g === generation
       ) {
+        mark("answer");
         answered = true;
         failure =
           {
@@ -627,7 +719,7 @@ function send(event) {
   if (dc?.readyState === "open") {
     try {
       // Coalesce absolute moves under backpressure. Keep clicks after the final move.
-      if (event[0] === "point" && dc.bufferedAmount > 256) {
+      if (event[0] === "point" && dc.bufferedAmount > pointBudget) {
         pendingPoint = event;
         return;
       }
